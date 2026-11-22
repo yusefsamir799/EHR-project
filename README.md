@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # EHR Application of Health Informatics (THD, Prof. Dr. Mouzhi Ge)
 
 Hand-made EHR web application from a doctor's point of view.
@@ -32,3 +33,7 @@ so the full flow can be demonstrated offline.
 Password hashes (Werkzeug), CSRF token on every POST, owner check on every record and image access,
 upload whitelist + random file names + 5 MB limit, parameterised SQL, HttpOnly/SameSite cookies, token expiry.
 For real use add HTTPS, rate limiting and audit logs. Use fictional data only.
+=======
+# EHR-project
+EHR 
+>>>>>>> 8ff5aca95fbe32fc5a0500570c2f8275a9335a6e
