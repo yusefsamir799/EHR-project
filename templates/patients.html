@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}My patients{% endblock %}
+{% block content %}
+<div class="container py-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-3">
+    <div><h1 class="mb-0">My patients</h1><div class="text-secondary">{{ rows|length }} record{{ '' if rows|length==1 else 's' }}{% if q %} matching “{{ q }}”{% endif %}</div></div>
+    <div class="d-flex gap-2">
+      <form class="d-flex gap-2" method="get" role="search"><label class="visually-hidden" for="q">Search</label><input class="form-control" id="q" name="q" value="{{ q }}" placeholder="Name or insurance no."><button class="btn btn-outline-primary">Search</button></form>
+      <a class="btn btn-primary" href="{{ url_for('patient_create') }}"><i class="bi bi-plus-lg"></i> New patient</a>
+    </div>
+  </div>
+  {% if rows %}
+  <div class="panel p-0 table-responsive">
+  <table class="table rack mb-0">
+    <thead><tr><th class="ps-3">Patient</th><th>Age</th><th>Sex</th><th>Allergies</th><th>Billing</th><th class="text-end pe-3">Actions</th></tr></thead>
+    <tbody>
+    {% for p in rows %}
+      <tr>
+        <td class="ps-3"><a class="fw-semibold text-decoration-none" href="{{ url_for('patient_view', pid=p['id']) }}">{{ p['last_name'] }}, {{ p['first_name'] }}</a><div class="small text-secondary">{{ p['insurance_no'] or 'no insurance no.' }}</div></td>
+        <td>{{ age(p['dob']) }}</td><td>{{ p['gender'] }}</td>
+        <td>{% for a in p['allergies']|split %}<span class="chip warn">{{ a }}</span>{% else %}<span class="text-secondary small">none recorded</span>{% endfor %}</td>
+        <td><span class="chip">{{ p['billing_status'] }}</span></td>
+        <td class="text-end pe-3 text-nowrap">
+          <a class="btn btn-sm btn-outline-primary" href="{{ url_for('patient_view', pid=p['id']) }}">Open</a>
+          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('patient_edit', pid=p['id']) }}">Edit</a>
+          <form class="d-inline" method="post" action="{{ url_for('patient_delete', pid=p['id']) }}" data-confirm="Delete the record of {{ p['first_name'] }} {{ p['last_name'] }}? This cannot be undone.">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-danger">Delete</button></form>
+        </td></tr>
+    {% endfor %}
+    </tbody></table></div>
+  {% else %}
+  <div class="panel text-center py-5"><h2 class="h4">{{ 'No patients match your search.' if q else 'You have no patient records yet.' }}</h2>
+    <p class="text-secondary">{{ 'Try a different name.' if q else 'Create the first record to start your patient list.' }}</p>
+    <a class="btn btn-primary" href="{{ url_for('patient_create') }}">Create a patient record</a></div>
+  {% endif %}
+</div>
+{% endblock %}

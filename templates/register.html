@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Register{% endblock %}
+{% block content %}
+<div class="container"><div class="auth-card panel">
+<h1 class="h3 mb-1">Register as a doctor</h1>
+<p class="text-secondary">We will email you a link to confirm your address before you can sign in.</p>
+<form method="post" novalidate><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="mb-3"><label class="form-label" for="full_name">Full name</label><input class="form-control" id="full_name" name="full_name" value="{{ f.get('full_name','') }}" required></div>
+  <div class="row"><div class="col-sm-6 mb-3"><label class="form-label" for="username">Username</label><input class="form-control" id="username" name="username" value="{{ f.get('username','') }}" autocomplete="username" required></div>
+  <div class="col-sm-6 mb-3"><label class="form-label" for="specialty">Specialty</label><input class="form-control" id="specialty" name="specialty" value="{{ f.get('specialty','') }}" placeholder="e.g. General practice"></div></div>
+  <div class="mb-3"><label class="form-label" for="email">Email address</label><input class="form-control" type="email" id="email" name="email" value="{{ f.get('email','') }}" autocomplete="email" required></div>
+  {% include "_pwfields.html" %}
+  <button class="btn btn-primary w-100">Create account</button>
+</form>
+<p class="small mt-3 mb-0">Already registered? <a href="{{ url_for('login') }}">Sign in</a></p>
+</div></div>
+{% endblock %}

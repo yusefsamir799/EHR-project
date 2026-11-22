@@ -1,0 +1,11 @@
+<div class="mb-2">
+  <label class="form-label" for="password">Password</label>
+  <div class="input-group"><input class="form-control" type="password" id="password" name="password" autocomplete="new-password" required>
+  <button class="btn btn-outline-secondary" type="button" id="toggle-pw" aria-label="Show or hide password"><i class="bi bi-eye"></i></button></div>
+  <div class="strength mt-2" aria-hidden="true"><div></div></div>
+  <ul class="rules small ps-0 mt-2 mb-2">
+    <li data-rule="len">At least 10 characters</li><li data-rule="lower">A lowercase letter</li>
+    <li data-rule="upper">An uppercase letter</li><li data-rule="digit">A digit</li><li data-rule="special">A special character</li></ul>
+  <div class="small">Suggested strong password: <code id="suggestion">{{ suggestion }}</code> <button type="button" id="use-suggestion" class="btn btn-sm btn-link p-0 ms-1">Use it</button></div>
+</div>
+<div class="mb-3 mt-3"><label class="form-label" for="password2">Repeat password</label><input class="form-control" type="password" id="password2" name="password2" autocomplete="new-password" required></div>

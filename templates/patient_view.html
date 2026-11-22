@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}{{ p['last_name'] }}, {{ p['first_name'] }}{% endblock %}
+{% block content %}
+<div class="container py-4" style="max-width:960px">
+  <a class="small text-decoration-none" href="{{ url_for('patients') }}">&larr; My patients</a>
+  <div class="banner mt-2 d-flex flex-wrap justify-content-between gap-3 align-items-start">
+    <div><h1>{{ p['first_name'] }} {{ p['last_name'] }}</h1>
+      <div class="meta">{{ age(p['dob']) }} years · {{ p['gender'] }} · born {{ p['dob'] }}{% if p['phone'] %} · {{ p['phone'] }}{% endif %}{% if p['insurance_no'] %} · Ins. {{ p['insurance_no'] }}{% endif %}</div></div>
+    <div class="d-flex gap-2"><a class="btn btn-light btn-sm" href="{{ url_for('patient_edit', pid=p['id']) }}">Edit</a>
+      <form method="post" action="{{ url_for('patient_delete', pid=p['id']) }}" data-confirm="Delete this patient record? This cannot be undone."><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn btn-outline-light btn-sm">Delete</button></form></div>
+  </div>
+  {% set al = p['allergies']|split %}
+  <div class="allergy-band {{ '' if al else 'none' }}">{% if al %}<i class="bi bi-exclamation-triangle-fill"></i> Allergies: {{ al|join(', ') }}{% else %}No allergies recorded{% endif %}</div>
+  <div class="chart">
+    <div class="row g-4 mb-4">
+      <div class="col-6 col-md-3 vital"><div class="n">{{ p['weight_kg'] if p['weight_kg'] is not none else '–' }}</div><div class="l">Weight (kg)</div></div>
+      <div class="col-6 col-md-3 vital"><div class="n">{{ p['height_cm'] if p['height_cm'] is not none else '–' }}</div><div class="l">Height (cm)</div></div>
+      <div class="col-6 col-md-3 vital"><div class="n">{{ bmi(p) or '–' }}</div><div class="l">BMI</div></div>
+      <div class="col-6 col-md-3 vital"><div class="n">{% if p['bp_sys'] and p['bp_dia'] %}{{ p['bp_sys'] }}/{{ p['bp_dia'] }}{% else %}–{% endif %}</div><div class="l">Blood pressure (mmHg){% if p['heart_rate'] %} · HR {{ p['heart_rate'] }}{% endif %}</div></div>
+    </div>
+    <h2 class="section-title mt-0">Medical history</h2><div class="pre">{{ p['medical_history'] or 'Nothing recorded.' }}</div>
+    <h2 class="section-title">Current medication</h2><div class="pre">{{ p['medications'] or 'Nothing recorded.' }}</div>
+    <h2 class="section-title">Immunization status</h2>
+    <div>{% for i in p['immunizations']|split %}<span class="chip">{{ i }}</span>{% else %}<span class="text-secondary">Nothing recorded.</span>{% endfor %}</div>
+    <h2 class="section-title">Laboratory results</h2><div class="pre">{{ p['lab_results'] or 'Nothing recorded.' }}</div>
+    <h2 class="section-title">Radiology</h2>
+    {% if p['image_file'] %}<figure class="mb-0"><img class="xray" src="{{ url_for('patient_image', pid=p['id']) }}" alt="{{ p['image_caption'] or 'Radiology image' }}"><figcaption class="small text-secondary mt-1">{{ p['image_caption'] }}</figcaption></figure>{% else %}<span class="text-secondary">No image uploaded.</span>{% endif %}
+    <h2 class="section-title">Billing</h2><div class="pre">{{ p['billing_info'] or 'Nothing recorded.' }}</div><div class="mt-2"><span class="chip">{{ p['billing_status'] }}</span></div>
+    <div class="small text-secondary mt-4">Created {{ p['created_at'] }} UTC · last updated {{ p['updated_at'] }} UTC</div>
+  </div>
+</div>
+{% endblock %}

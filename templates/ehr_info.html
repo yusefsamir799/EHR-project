@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}About EHRs{% endblock %}
+{% block content %}
+<div class="container py-5"><div class="prose">
+<h1>What is an electronic health record?</h1>
+<p class="lead">An electronic health record (EHR) is the digital version of a patient's chart: a structured, longitudinal record of their health information that authorized clinicians can create, read, update and share.</p>
+<h2 class="mt-5">Why it matters</h2>
+<p>Paper charts are slow to find, easy to misread and hard to share. An EHR puts allergies, current medication and recent results in front of the doctor at the moment of decision, which reduces medication errors and duplicated tests, and supports continuity of care between practices and hospitals.</p>
+<h2 class="mt-5">What an EHR contains</h2>
+<ul>
+<li>Demographics and insurance details</li>
+<li>Medical history and diagnoses</li>
+<li>Medication and allergies</li>
+<li>Immunization status</li>
+<li>Laboratory results and radiology images</li>
+<li>Vital signs and statistics such as age, weight and BMI</li>
+<li>Billing information</li>
+</ul>
+<h2 class="mt-5">How it developed</h2>
+<p>Early computerized records appeared in the 1960s and 70s in a few university hospitals. Practice management systems followed in the 1980s and 90s. Since the 2000s, national programmes such as the US HITECH Act and the German electronic patient record (ePA) have pushed adoption, and standards like HL7 FHIR now let systems exchange data.</p>
+<h2 class="mt-5">Protecting patient data</h2>
+<p>Health data is among the most sensitive personal data. In Europe it is covered by the GDPR as a special category. Good EHR design therefore needs authentication, access control per user, and careful handling of uploaded files. This project implements those basics.</p>
+</div></div>
+{% endblock %}

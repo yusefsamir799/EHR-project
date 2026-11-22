@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <div class="container">
+    <h1 class="display-5 mb-3" style="max-width:20ch">The patient chart, built around the doctor.</h1>
+    <p class="lead">Keep demographics, history, medication, allergies, vitals, lab results, imaging and billing for each of your patients in one record that only you can open.</p>
+    <div class="d-flex gap-2 flex-wrap">
+      {% if g.doctor %}<a class="btn btn-primary btn-lg" href="{{ url_for('patients') }}">Open my patients</a>
+      {% else %}<a class="btn btn-primary btn-lg" href="{{ url_for('login') }}">Sign in</a>
+      <a class="btn btn-outline-primary btn-lg" href="{{ url_for('register') }}">Register as a doctor</a>{% endif %}
+    </div>
+    <svg class="ecg" viewBox="0 0 1200 90" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 50 H180 l12-6 12 6 H300 l10 0 8-34 12 66 12-52 8 20 H520 l12-8 14 8 H700 l10 0 8-34 12 66 12-52 8 20 H920 l12-6 12 6 H1200"/></svg>
+  </div>
+</section>
+<div class="container py-5">
+  <div class="row g-4">
+    <div class="col-md-4"><h2 class="h4">Your patients only</h2><p>Every record belongs to the doctor who created it. Other doctors cannot list, open, change or delete it, and cannot fetch its images.</p></div>
+    <div class="col-md-4"><h2 class="h4">One complete record</h2><p>Demographics, medical history, medication, allergies, immunization status, vitals with automatic BMI, laboratory results, a radiology image and billing information.</p></div>
+    <div class="col-md-4"><h2 class="h4">Safe sign-in</h2><p>Email confirmation at registration, a strong-password check with a suggested password, and password reset by email.</p></div>
+  </div>
+</div>
+{% endblock %}
