@@ -325,9 +325,6 @@ def save_image(file, old=None):
         return old, "Image must be PNG, JPG, GIF or WEBP."
     name = f"{uuid.uuid4().hex}.{ext}"
     file.save(os.path.join(app.config["UPLOAD_DIR"], secure_filename(name)))
-    if old:
-        try: os.remove(os.path.join(app.config["UPLOAD_DIR"], old))
-        except OSError: pass
     return name, None
 
 def parse_patient_form(old_image=None):
@@ -412,18 +409,24 @@ def patient_edit(pid):
     old = own_patient_or_404(pid)
     if request.method == "POST":
         d, errors = parse_patient_form(old["image_file"])
+         
         if request.form.get("remove_image") and not request.files.get("image", None).filename:
-            if old["image_file"]:
-                try: os.remove(os.path.join(app.config["UPLOAD_DIR"], old["image_file"]))
-                except OSError: pass
-            d["image_file"] = None
+                    if request.form.get("remove_image") and not request.files.get("image", None).filename:
+                        d["image_file"] = None
         if errors:
+            if d["image_file"] and d["image_file"] != old["image_file"]:          # new
+                try: os.remove(os.path.join(app.config["UPLOAD_DIR"], d["image_file"]))  # new
+                except OSError: pass                                              # new
+            d["image_file"] = old["image_file"]                                   # new
             for e in errors: flash(e, "danger")
             d["id"] = pid
             return render_template("patient_form.html", p=d, mode="edit", A=ALLERGY_OPTS, I=IMMUNIZATION_OPTS, G=GENDERS)
         db().execute(f"UPDATE patients SET {','.join(c+'=?' for c in COLS)}, updated_at=? WHERE id=? AND doctor_id=?",
                      [d.get(c) for c in COLS] + [now(), pid, g.doctor["id"]])
         db().commit()
+        if old["image_file"] and d["image_file"] != old["image_file"]:      # new line
+            try: os.remove(os.path.join(app.config["UPLOAD_DIR"], old["image_file"]))  # new line
+            except OSError: pass                                            # new line
         flash("Patient record updated.", "success")
         return redirect(url_for("patient_view", pid=pid))
     return render_template("patient_form.html", p=dict(old), mode="edit", A=ALLERGY_OPTS, I=IMMUNIZATION_OPTS, G=GENDERS)
