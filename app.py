@@ -210,7 +210,7 @@ def register():
         if prob: errors.append("Password needs " + ", ".join(prob) + ".")
         if pw != pw2: errors.append("Passwords do not match.")
         if not errors:
-            if db().execute("SELECT 1 FROM doctors WHERE username=? OR email=?", (f["username"], f["email"].lower())).fetchone():
+            if db().execute("SELECT 1 FROM doctors WHERE lower(username)=lower(?) OR email=?", (f["username"], f["email"].lower())).fetchone():
                 errors.append("Username or email is already registered.")
         if errors:
             for e in errors: flash(e, "danger")
