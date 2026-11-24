@@ -130,6 +130,11 @@ def test_create_requires_login(app):
     r = app.test_client().get("/patients/new")
     assert r.status_code == 302 and "/login" in r.location
 
+def test_create_invalid_with_image_leaves_no_file(app, doc_a):
+    create_patient(doc_a, bp_sys="999", image=(io.BytesIO(PNG), "x.png"))
+    assert rows(app, "SELECT * FROM patients") == []
+    assert os.listdir(app.config["UPLOAD_DIR"]) == []
+
 
 # ------------------------------------------------------------------ READ
 def test_list_and_view_own_patient(app, doc_a):
