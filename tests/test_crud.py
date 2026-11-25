@@ -68,6 +68,12 @@ def logged_in_client(app, doctor_id):
         s["_csrf"] = CSRF
     return c
 
+def anon_client(app):
+    """A browser that is NOT logged in, but has a CSRF token (needed for every form)."""
+    c = app.test_client()
+    with c.session_transaction() as s:
+        s["_csrf"] = CSRF
+    return c
 
 @pytest.fixture
 def doc_a(app):
@@ -105,7 +111,9 @@ def test_create_saves_all_fields(app, doc_a):
 
 @pytest.mark.parametrize("field,value", [
     ("first_name", ""),             # required
-    ("dob", "2999-01-01"),          # future date
+    ("dob", "2900-01-01"),          # future date
+    ("dob", "05.05.1990"),          # wrong format (German style)   ← new
+    ("dob", ""),                    # missing                       ← new
     ("gender", "Robot"),            # not a radio option
     ("bp_sys", "999"),              # out of range
     ("weight_kg", "abc"),           # not a number
@@ -129,6 +137,12 @@ def test_create_without_csrf_is_blocked(app, doc_a):
 def test_create_requires_login(app):
     r = app.test_client().get("/patients/new")
     assert r.status_code == 302 and "/login" in r.location
+
+def test_create_image_too_large_rejected(app, doc_a):
+    big = b"x" * (6 * 1024 * 1024)                       # 6 MB
+    r = create_patient(doc_a, image=(io.BytesIO(big), "big.png"))
+    assert r.status_code == 413                          # "Payload Too Large"
+    assert rows(app, "SELECT * FROM patients") == []     # nothing saved
 
 def test_create_invalid_with_image_leaves_no_file(app, doc_a):
     create_patient(doc_a, bp_sys="999", image=(io.BytesIO(PNG), "x.png"))
@@ -262,6 +276,17 @@ def test_edit_without_new_image_keeps_image(app, doc_a, patient_with_image):
     assert image_files(app) == {old_img}
 
 
+
+def test_replace_image_when_old_file_missing(app, doc_a):
+    create_patient(doc_a, image=(io.BytesIO(PNG), "old.png"))
+    p = rows(app, "SELECT id, image_file FROM patients")[0]
+    os.remove(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))      
+    r = edit(doc_a, p["id"], image=(io.BytesIO(PNG), "new.png"))
+    assert r.status_code == 302                                             
+    new_img = image_of(app, p["id"])
+    assert new_img != p["image_file"]                                       
+    assert image_files(app) == {new_img}                                    
+
 # ------------------------------------------------------------------ DELETE
 def test_delete_removes_row_and_image(app, doc_a):
     create_patient(doc_a, image=(io.BytesIO(PNG), "scan.png"))
@@ -271,11 +296,19 @@ def test_delete_removes_row_and_image(app, doc_a):
     assert rows(app, "SELECT * FROM patients") == []
     assert not os.path.exists(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))
 
+def test_delete_patient_when_image_file_missing(app, doc_a):
+    create_patient(doc_a, image=(io.BytesIO(PNG), "scan.png"))
+    p = rows(app, "SELECT id, image_file FROM patients")[0]
+    os.remove(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))   
+    r = doc_a.post(f"/patients/{p['id']}/delete", data={"_csrf": CSRF})
+    assert r.status_code == 302                       
+    assert rows(app, "SELECT * FROM patients") == []    
+
 
 def test_delete_needs_post(app, doc_a):
     create_patient(doc_a)
     pid = rows(app, "SELECT id FROM patients")[0]["id"]
-    assert doc_a.get(f"/patients/{pid}/delete").status_code == 405   # a link can't delete
+    assert doc_a.get(f"/patients/{pid}/delete").status_code == 405   
     assert len(rows(app, "SELECT * FROM patients")) == 1
 
 
@@ -284,3 +317,11 @@ def test_other_doctor_cannot_delete(app, doc_a, doc_b):
     pid = rows(app, "SELECT id FROM patients")[0]["id"]
     assert doc_b.post(f"/patients/{pid}/delete", data={"_csrf": CSRF}).status_code == 404
     assert len(rows(app, "SELECT * FROM patients")) == 1
+
+
+# ------------------------------------------------------------------ UNIT TESTS
+def test_age_invalid_date_returns_none():
+    assert ehr.age("not a date") is None
+    assert ehr.age("2000-01-01") == 26
+
+           
