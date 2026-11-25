@@ -175,12 +175,22 @@ def use_token(token, purpose):
         return None
     return r
 
+def is_local_request():
+    """True only when the browser runs on the same computer as the app."""
+    return request.remote_addr in ("127.0.0.1", "::1")
+
+def show_demo_link(link):
+    """Demo mode: show the email link on screen, but only to a browser on this computer."""
+    if is_local_request():
+        flash(f'Demo mode (no SMTP configured). Email link: <a href="{link}">{link}</a>', "info")
+
 def mail_and_flash(to, subject, body, link):
     if send_mail(to, subject, body):
         flash(f"An email was sent to {to}.", "success")
+    elif is_local_request():
+        show_demo_link(link)
     else:
-        # demo mode: show link on screen so the flow can be demonstrated without SMTP
-        flash(f'Demo mode (no SMTP configured). Email link: <a href="{link}">{link}</a>', "info")
+        flash("The email could not be sent. Please contact the administrator.", "warning")
 
 # ------------------------------------------------------------------ static pages
 @app.route("/")
@@ -242,7 +252,7 @@ def confirm(token):
 def login():
     if request.method == "POST":
         u, pw = request.form.get("username", "").strip(), request.form.get("password", "")
-        d = db().execute("SELECT * FROM doctors WHERE username=? OR email=?", (u, u.lower())).fetchone()
+        d = db().execute("SELECT * FROM doctors WHERE lower(username)=lower(?) OR email=?", (u, u.lower())).fetchone()
         if not d or not check_password_hash(d["password_hash"], pw):
             flash("Wrong username or password.", "danger")
         elif not d["confirmed"]:
@@ -268,10 +278,10 @@ def forgot():
         if d:
             t = make_token(d["id"], "reset", 1)
             link = url_for("reset", token=t, _external=True)
-            mail_and_flash(email, "Reset your EHR password",
-                           f"Hello Dr. {d['full_name']},\n\nreset your password:\n{link}\n\nValid for 1 hour.", link)
-        else:
-            flash("If this address is registered, a reset link has been sent.", "info")
+            body = f"Hello Dr. {d['full_name']},\n\nreset your password:\n{link}\n\nValid for 1 hour."
+            if not send_mail(email, "Reset your EHR password", body):
+              show_demo_link(link)
+        flash("If this address is registered, a reset link has been sent.", "info")
         return redirect(url_for("login"))
     return render_template("forgot.html")
 

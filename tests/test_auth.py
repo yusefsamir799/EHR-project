@@ -3,6 +3,7 @@ Tests for login, registration and password reset.
 Run:  python -m pytest tests/test_auth.py -v
 """
 from test_crud import app, CSRF, make_doctor, anon_client, rows   # reuse helpers from test_crud.py
+import app as ehr
 
 
 # ------------------------------------------------------------------ AUTH
@@ -14,7 +15,7 @@ def test_login_wrong_password(app):
     assert b"Wrong username or password" in r.data
     with c.session_transaction() as s:
         assert "doctor_id" not in s  
-#    
+#------------------------------------------------------------------ REGISTER    
 def test_register_username_different_case_rejected(app):
     make_doctor(app, "dra")                                  # existing doctor "dra"
     c = anon_client(app)
@@ -22,3 +23,50 @@ def test_register_username_different_case_rejected(app):
     c.post("/register", data={"_csrf": CSRF, "full_name": "Dr Copy", "username": "DrA",
                               "email": "other@test.de", "password": pw, "password2": pw})
     assert len(rows(app, "SELECT * FROM doctors")) == 1      # still only ONE doctor        
+
+#------------------------------------------------------------------ LOGIN
+def test_login_username_any_case(app):
+    make_doctor(app, "dra")                                   # password is "x" (see make_doctor)
+    c = anon_client(app)
+    r = c.post("/login", data={"_csrf": CSRF, "username": "DRA", "password": "x"})
+    assert r.status_code == 302                               # successful login → redirect
+    with c.session_transaction() as s:
+        assert "doctor_id" in s                               # logged in    
+
+#------------------------------------------------------------------ FORGOT PASSWORD
+def test_forgot_same_message_for_known_and_unknown_email(app, monkeypatch):
+    monkeypatch.setattr(ehr, "send_mail", lambda to, subject, body: True)   # pretend an email server works
+    make_doctor(app, "dra")                                                  # registered email: dra@test.de
+    c = anon_client(app)
+    known = c.post("/forgot", data={"_csrf": CSRF, "email": "dra@test.de"}, follow_redirects=True).data
+    unknown = c.post("/forgot", data={"_csrf": CSRF, "email": "nobody@test.de"}, follow_redirects=True).data
+    assert b"If this address is registered" in known       # registered email: generic message
+    assert b"If this address is registered" in unknown     # unknown email: same generic message
+    assert b"dra@test.de" not in known                     # the address is not confirmed on screen
+
+
+REMOTE = {"REMOTE_ADDR": "203.0.113.5"}     # pretend the browser is on another computer
+
+
+def test_forgot_demo_link_hidden_for_remote_request(app):
+    make_doctor(app, "dra")
+    r = anon_client(app).post("/forgot", data={"_csrf": CSRF, "email": "dra@test.de"},
+                              environ_base=REMOTE, follow_redirects=True)
+    assert b"/reset/" not in r.data                       # no reset link on screen
+    assert b"If this address is registered" in r.data    # still the neutral message
+
+
+def test_forgot_demo_link_shown_for_local_request(app):
+    make_doctor(app, "dra")
+    r = anon_client(app).post("/forgot", data={"_csrf": CSRF, "email": "dra@test.de"},
+                              follow_redirects=True)
+    assert b"/reset/" in r.data                           # on this computer: demo link still shown
+
+#------------------------------------------------------------------ TEST REGISTER DEMO LINK
+def test_register_demo_link_hidden_for_remote_request(app):
+    pw = "Strong-Pass-2026!"
+    r = anon_client(app).post("/register", data={"_csrf": CSRF, "full_name": "Dr B", "username": "drb",
+                              "email": "drb@test.de", "password": pw, "password2": pw},
+                              environ_base=REMOTE, follow_redirects=True)
+    assert b"/confirm/" not in r.data                     # no confirmation link on screen
+    
