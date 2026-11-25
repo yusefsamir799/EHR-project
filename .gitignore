@@ -6,3 +6,5 @@ __pycache__/
 ehr.db
 .coverage
 htmlcov/
+mail-settings.ps1
+mail-settings.ps1
