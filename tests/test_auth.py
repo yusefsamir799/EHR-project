@@ -45,4 +45,28 @@ def test_forgot_same_message_for_known_and_unknown_email(app, monkeypatch):
     assert b"dra@test.de" not in known                     # the address is not confirmed on screen
 
 
+REMOTE = {"REMOTE_ADDR": "203.0.113.5"}     # pretend the browser is on another computer
+
+
+def test_forgot_demo_link_hidden_for_remote_request(app):
+    make_doctor(app, "dra")
+    r = anon_client(app).post("/forgot", data={"_csrf": CSRF, "email": "dra@test.de"},
+                              environ_base=REMOTE, follow_redirects=True)
+    assert b"/reset/" not in r.data                       # no reset link on screen
+    assert b"If this address is registered" in r.data    # still the neutral message
+
+
+def test_forgot_demo_link_shown_for_local_request(app):
+    make_doctor(app, "dra")
+    r = anon_client(app).post("/forgot", data={"_csrf": CSRF, "email": "dra@test.de"},
+                              follow_redirects=True)
+    assert b"/reset/" in r.data                           # on this computer: demo link still shown
+
+#------------------------------------------------------------------ TEST REGISTER DEMO LINK
+def test_register_demo_link_hidden_for_remote_request(app):
+    pw = "Strong-Pass-2026!"
+    r = anon_client(app).post("/register", data={"_csrf": CSRF, "full_name": "Dr B", "username": "drb",
+                              "email": "drb@test.de", "password": pw, "password2": pw},
+                              environ_base=REMOTE, follow_redirects=True)
+    assert b"/confirm/" not in r.data                     # no confirmation link on screen
     
