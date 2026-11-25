@@ -48,33 +48,70 @@ The SMTP server then delivers it to the recipient.
 Settings are read from environment variables at startup:
 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`.
 
-### Setup (team)
+### Choose a mode
 
-The team sends from `ehr.team.thd@gmail.com` using a Google **app password**
-(16 lowercase letters, generated under Google Account > Security > App passwords; requires 2-Step Verification).
-The normal Gmail password does not work for SMTP.
+| | Demo mode | Real email mode |
+|---|---|---|
+| Setup | none | SMTP settings (see below) |
+| Email account needed | no | yes (team account, or your own) |
+| Confirmation / reset link | shown on screen and printed in the console | sent to the recipient's inbox |
+| Intended for | trying the app, offline development, evaluation without an email account | the live demo, real use |
 
-1. Copy the example file and add the app password (ask the team, it is shared privately):
+#### Demo mode (no setup)
+
+Start the app without any email settings:
+
+```powershell
+python app.py
+```
+
+After registering or using "Forgot password", a blue box shows the link
+("Demo mode (no SMTP configured). Email link: ..."). Click it to confirm the account or reset the password.
+The full email text is also printed in the console.
+
+The app also falls back to demo mode automatically if sending fails (wrong password, no network);
+the console then shows `SMTP error: ...`.
+Demo mode is for local use only (see Security notes).
+
+#### Real email mode
+
+**Team members** use the shared account `ehr.team.thd@gmail.com`. The app password is shared privately; ask the team.
+
+**Anyone else** (e.g. running the code from the repository) uses their own email account: put your own
+SMTP server, address and app password into `mail-settings.ps1` instead.
+
+Steps:
+
+1. Copy the example file:
    ```powershell
    Copy-Item mail-settings.example.ps1 mail-settings.ps1
    ```
-2. Load the settings and start the app **in the same terminal**:
+2. In `mail-settings.ps1`, replace `PUT-APP-PASSWORD-HERE` with the app password (16 lowercase letters, no spaces).
+   For Gmail, create it under Google Account > Security > App passwords (requires 2-Step Verification).
+   The normal Gmail password does not work for SMTP.
+3. Load the settings and start the app **in the same terminal**:
    ```powershell
    . .\mail-settings.ps1
    python app.py
    ```
+4. Register a doctor: no blue box should appear, and the email arrives in the inbox.
+
+Settings only last for that terminal window. After changing `mail-settings.ps1`, load it again and restart the app.
 
 `mail-settings.ps1` is listed in `.gitignore`. Never commit the app password. If it is ever exposed,
 delete it under Google Account > App passwords and create a new one.
 
-For test accounts, Gmail plus addressing gives unlimited distinct addresses that all arrive in the team inbox,
+For test accounts, Gmail plus addressing gives unlimited distinct addresses that all arrive in the same inbox,
 e.g. `ehr.team.thd+doc1@gmail.com`, `ehr.team.thd+doc2@gmail.com`.
 
-### Demo mode
+#### Troubleshooting
 
-Without SMTP settings, or if sending fails, the app falls back to demo mode: the email text is printed
-in the console and the link is shown on screen, so the flow can be demonstrated offline.
-Demo mode is intended for local development only (see Security notes).
+| Symptom | Cause | Fix |
+|---|---|---|
+| Blue demo box although settings were loaded | app started before loading, or in another terminal | load `mail-settings.ps1` and restart the app in the same terminal |
+| `535 Username and Password not accepted` | normal Gmail password used, or wrong app password | use a 16-letter app password |
+| App passwords page says "not available" | 2-Step Verification is off | turn on 2-Step Verification first |
+| `timed out` | network blocks port 587 | try another network, e.g. a phone hotspot |
 
 ## Requirement checklist
 
@@ -87,6 +124,9 @@ Demo mode is intended for local development only (see Security notes).
 | SUS survey with score calculation | /sus, /sus/results, `sus_score()` in `app.py` |
 
 ## Security notes
+
+Details, including the vulnerabilities found, their fixes and how they were tested, are in
+[`docs/SECURITY.md`](docs/SECURITY.md).
 
 **Implemented**
 - Passwords stored as hashes (Werkzeug); strong-password rules at registration and reset.
