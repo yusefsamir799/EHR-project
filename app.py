@@ -120,6 +120,11 @@ def load_user():
         if g.doctor is None:
             session.clear()
 
+
+# Hash of a random password, made with the same method and cost as real password hashes.
+# Used by login() for unknown users so every login attempt takes about the same time.
+DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(16))
+
 def login_required(f):
     @wraps(f)
     def wrapper(*a, **k):
@@ -253,7 +258,10 @@ def login():
     if request.method == "POST":
         u, pw = request.form.get("username", "").strip(), request.form.get("password", "")
         d = db().execute("SELECT * FROM doctors WHERE lower(username)=lower(?) OR email=?", (u, u.lower())).fetchone()
-        if not d or not check_password_hash(d["password_hash"], pw):
+        # Always run the (deliberately slow) hash check, also for unknown users, so the response time
+        # does not reveal whether an account exists. Unknown users are checked against DUMMY_HASH.
+        password_ok = check_password_hash(d["password_hash"] if d else DUMMY_HASH, pw)
+        if not d or not password_ok:
             flash("Wrong username or password.", "danger")
         elif not d["confirmed"]:
             flash("Please confirm your email address first (check your inbox).", "warning")

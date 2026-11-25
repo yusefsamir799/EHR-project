@@ -141,6 +141,8 @@ Details, including the vulnerabilities found, their fixes and how they were test
 - Session cookies are HttpOnly and SameSite=Lax.
 - Confirmation and reset tokens expire and are single-use.
 - Usernames are case-insensitive at registration and login (`dra` and `DrA` cannot be two different doctors).
+- **No timing difference at login:** the password hash is checked for every attempt, also for unknown users,
+  so the response time does not reveal whether an account exists.
 - **No user enumeration on forgot password:** the page shows the same message
   ("If this address is registered, a reset link has been sent.") whether or not the email belongs to an account.
   Otherwise anyone could find out which doctors have an account by trying email addresses.
@@ -150,7 +152,7 @@ Details, including the vulnerabilities found, their fixes and how they were test
 - Demo-mode links are shown only to the local computer. Behind a reverse proxy every request looks local,
   so a deployed system must always configure SMTP.
 - No rate limiting on login (unlimited password attempts).
-- Login of an unconfirmed account shows a different message than a wrong password.
+- Registration reveals whether a username or email is already in use (common trade-off, see docs/SECURITY.md).
 - The SUS results page is public.
 - Sessions are not invalidated after a password reset.
 - Deleting a patient removes the image file before the database row; if the database delete failed, the record would remain without its image.
