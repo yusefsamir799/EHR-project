@@ -2,6 +2,10 @@
 Tests for login, registration and password reset.
 Run:  python -m pytest tests/test_auth.py -v
 """
+import sqlite3
+
+from werkzeug.security import generate_password_hash
+
 from test_crud import app, CSRF, make_doctor, anon_client, rows   # reuse helpers from test_crud.py
 import app as ehr
 
@@ -69,4 +73,5 @@ def test_register_demo_link_hidden_for_remote_request(app):
                               "email": "drb@test.de", "password": pw, "password2": pw},
                               environ_base=REMOTE, follow_redirects=True)
     assert b"/confirm/" not in r.data                     # no confirmation link on screen
-    
+
+
