@@ -389,6 +389,10 @@ def patient_create():
     if request.method == "POST":
         d, errors = parse_patient_form()
         if errors:
+            if d["image_file"]:                                                         # new
+                try: os.remove(os.path.join(app.config["UPLOAD_DIR"], d["image_file"]))    # new
+                except OSError: pass                                                    # new
+            d["image_file"] = None                                                      # new
             for e in errors: flash(e, "danger")
             return render_template("patient_form.html", p=d, mode="new", A=ALLERGY_OPTS, I=IMMUNIZATION_OPTS, G=GENDERS)
         db().execute(f"INSERT INTO patients(doctor_id,{','.join(COLS)},created_at,updated_at) VALUES(?,{','.join('?'*len(COLS))},?,?)",
