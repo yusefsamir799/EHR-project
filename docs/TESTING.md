@@ -224,6 +224,7 @@ Each table lists the idea of the test and the technique it uses (section 2).
 | `test_C2_remove_image_deletes_file` | "Remove image" and valid form: database entry and file are removed | Integration |
 | `test_edit_without_new_image_keeps_image` | An edit without touching the image leaves it unchanged | Integration |
 | `test_replace_image_when_old_file_missing` | The old file is already missing on disk: no crash, new image saved | Robustness |
+| `test_edit_without_image_field_does_not_crash` | An edit with "Remove image" and no image field at all (as a script or modified form could send) is saved instead of crashing | Regression (bug 8), negative |
 
 **Delete**
 
@@ -282,7 +283,22 @@ Edit a patient with an image, choose a new image, enter systolic blood pressure 
 Observed: the form showed the error, but afterwards the patient's image returned 404. Debug output showed
 "saved new image", then "removed old image", then the validation error, which identified the root cause.
 
-### 6.3 Timing measurement (bug 7)
+### 6.3 Reproduction of bug 8 (browser developer tools)
+
+Browsers always send the image field, so this bug cannot be triggered through the normal form.
+It was reproduced by removing the field with the developer tools, as an attacker or a script could:
+
+1. Open the edit page of a patient that has an image and tick "Remove the current image".
+2. Open the developer tools (F12), select the image upload field and delete the element
+   `<input type="file" name="image">`.
+3. Save the form.
+
+| Code | Result |
+|---|---|
+| Before the fix | 500 Internal Server Error; console: `AttributeError: 'NoneType' object has no attribute 'filename'` |
+| After the fix | "Patient record updated."; the image is removed |
+
+### 6.4 Timing measurement (bug 7)
 
 Median of five login attempts with a wrong password: existing user 63.7 ms vs. unknown user 0.9 ms before the
 fix; 57.6 ms vs. 58.0 ms after the fix.
@@ -298,11 +314,28 @@ fix; 57.6 ms vs. 58.0 ms after the fix.
 | 5 | Forgot password revealed registered emails | Different message for each branch | Security review | `test_forgot_same_message_for_known_and_unknown_email` | #5 |
 | 6 | Demo mode showed links to any browser | No check of the requesting computer | Security review | `test_*_demo_link_*` | #6 |
 | 7 | Login time revealed existing usernames | Short-circuit `or` skipped the hash check | Security review, measurement | `test_login_*_hash*`, `test_dummy_hash_*` | #7 |
+| 8 | Editing a patient without an image field crashed (500) | `.filename` called on `None` when the field is missing | Probe test, code review | `test_edit_without_image_field_does_not_crash` | #8 |
 
 Bugs 2 and 4 were found by searching for the same pattern as an earlier bug elsewhere in the code.
 This is a standard practice after any fix: a cause found once often exists in similar code.
 
-**Suspicions checked and not confirmed:**
+### 7.1 Bug report: bug 8 (crash when editing without an image field)
+
+| Field | Content |
+|---|---|
+| **Summary** | Editing a patient returns 500 Internal Server Error when the request contains no image field. |
+| **Component** | `patient_edit()` in `app.py` |
+| **Severity** | Low: no data is changed or disclosed. Only the logged-in doctor can trigger it for their own patient (login, owner check and CSRF token are required). |
+| **Steps to reproduce** | See section 6.3 (browser developer tools), or send a POST request to `/patients/<id>/edit` with `remove_image=1` and no `image` field. |
+| **Expected result** | The form is processed normally: the image is removed and the user is redirected. |
+| **Actual result** | `AttributeError: 'NoneType' object has no attribute 'filename'`; the server answers 500. |
+| **Root cause** | `request.files.get("image", None).filename` assumes the field always exists. `get()` returns `None` when it is missing, and `None` has no attribute `filename`. The condition was also duplicated and nested after an earlier edit. |
+| **Fix** | Read the file once (`new_file = request.files.get("image")`) and check `new_file and new_file.filename`; the `and` stops before `.filename` when there is no file. Duplicate condition removed. |
+| **Verification** | `test_edit_without_image_field_does_not_crash`: red before the fix (AttributeError), green after; full suite passes. Manual reproduction (6.3) shows 500 before and success after. |
+| **Why earlier tests missed it** | Every earlier test and manual test sent an image field, like a browser does. The `edit()` test helper adds an empty field on purpose, so the case without the field was never exercised. |
+| **Lesson** | The server must not rely on what a normal browser sends; any request can be modified. Tests should include requests that a browser would never send. |
+
+### 7.2 Suspicions checked and not confirmed
 
 | Suspicion | Result | Test |
 |---|---|---|
@@ -330,6 +363,8 @@ and two cleanup branches that cannot occur in practice. Response times are not m
 - No automated browser tests (e.g. Selenium or Playwright); the user interface is tested manually.
 - No load or performance tests.
 - Rate limiting is not implemented, so it is not tested.
+- Most tests send requests the way a browser does; unusual requests (missing fields, modified forms)
+  are covered only where a bug was found (bug 8).
 - Real email delivery is tested manually only.
 
 ## 10. References
