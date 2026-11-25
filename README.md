@@ -30,6 +30,8 @@ python -m coverage report -m --include=app.py
 | `tests/test_auth.py` | Login, registration, forgot password |
 | `tests/test_ehr.py` | Original end-to-end flow |
 
+Full description of every test, the manual tests and the bugs they found: [`docs/TESTING.md`](docs/TESTING.md).
+
 ## Email
 
 ### How email is used
@@ -54,7 +56,7 @@ Settings are read from environment variables at startup:
 |---|---|---|
 | Setup | none | SMTP settings (see below) |
 | Email account needed | no | yes (team account, or your own) |
-| Confirmation / reset link | shown on screen and printed in the console | sent to the recipient's inbox |
+| Confirmation / reset link | shown on screen (only on the computer running the app) and printed in the console | sent to the recipient's inbox |
 | Intended for | trying the app, offline development, evaluation without an email account | the live demo, real use |
 
 #### Demo mode (no setup)
@@ -67,6 +69,8 @@ python app.py
 
 After registering or using "Forgot password", a blue box shows the link
 ("Demo mode (no SMTP configured). Email link: ..."). Click it to confirm the account or reset the password.
+The link is only shown to a browser on the same computer as the app (`127.0.0.1`); browsers on other
+computers never see it.
 The full email text is also printed in the console.
 
 The app also falls back to demo mode automatically if sending fails (wrong password, no network);
@@ -143,8 +147,8 @@ Details, including the vulnerabilities found, their fixes and how they were test
 - SMTP credentials are kept in environment variables, never in the code or the repository.
 
 **Known limitations**
-- Demo mode shows confirmation and reset links on screen. On a server without SMTP this would let anyone
-  reset any doctor's password, so demo mode must never be used in production.
+- Demo-mode links are shown only to the local computer. Behind a reverse proxy every request looks local,
+  so a deployed system must always configure SMTP.
 - No rate limiting on login (unlimited password attempts).
 - Login of an unconfirmed account shows a different message than a wrong password.
 - The SUS results page is public.
