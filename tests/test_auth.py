@@ -3,6 +3,7 @@ Tests for login, registration and password reset.
 Run:  python -m pytest tests/test_auth.py -v
 """
 from test_crud import app, CSRF, make_doctor, anon_client, rows   # reuse helpers from test_crud.py
+import app as ehr
 
 
 # ------------------------------------------------------------------ AUTH
@@ -14,7 +15,7 @@ def test_login_wrong_password(app):
     assert b"Wrong username or password" in r.data
     with c.session_transaction() as s:
         assert "doctor_id" not in s  
-#    
+#------------------------------------------------------------------ REGISTER    
 def test_register_username_different_case_rejected(app):
     make_doctor(app, "dra")                                  # existing doctor "dra"
     c = anon_client(app)
@@ -23,7 +24,7 @@ def test_register_username_different_case_rejected(app):
                               "email": "other@test.de", "password": pw, "password2": pw})
     assert len(rows(app, "SELECT * FROM doctors")) == 1      # still only ONE doctor        
 
-#
+#------------------------------------------------------------------ LOGIN
 def test_login_username_any_case(app):
     make_doctor(app, "dra")                                   # password is "x" (see make_doctor)
     c = anon_client(app)
@@ -31,3 +32,17 @@ def test_login_username_any_case(app):
     assert r.status_code == 302                               # successful login → redirect
     with c.session_transaction() as s:
         assert "doctor_id" in s                               # logged in    
+
+#------------------------------------------------------------------ FORGOT PASSWORD
+def test_forgot_same_message_for_known_and_unknown_email(app, monkeypatch):
+    monkeypatch.setattr(ehr, "send_mail", lambda to, subject, body: True)   # pretend an email server works
+    make_doctor(app, "dra")                                                  # registered email: dra@test.de
+    c = anon_client(app)
+    known = c.post("/forgot", data={"_csrf": CSRF, "email": "dra@test.de"}, follow_redirects=True).data
+    unknown = c.post("/forgot", data={"_csrf": CSRF, "email": "nobody@test.de"}, follow_redirects=True).data
+    assert b"If this address is registered" in known       # registered email: generic message
+    assert b"If this address is registered" in unknown     # unknown email: same generic message
+    assert b"dra@test.de" not in known                     # the address is not confirmed on screen
+
+
+    

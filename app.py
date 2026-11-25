@@ -268,10 +268,10 @@ def forgot():
         if d:
             t = make_token(d["id"], "reset", 1)
             link = url_for("reset", token=t, _external=True)
-            mail_and_flash(email, "Reset your EHR password",
-                           f"Hello Dr. {d['full_name']},\n\nreset your password:\n{link}\n\nValid for 1 hour.", link)
-        else:
-            flash("If this address is registered, a reset link has been sent.", "info")
+            body = f"Hello Dr. {d['full_name']},\n\nreset your password:\n{link}\n\nValid for 1 hour."
+            if not send_mail(email, "Reset your EHR password", body):
+                flash(f'Demo mode (no SMTP configured). Email link: <a href="{link}">{link}</a>', "info")
+        flash("If this address is registered, a reset link has been sent.", "info")
         return redirect(url_for("login"))
     return render_template("forgot.html")
 
