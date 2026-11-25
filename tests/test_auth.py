@@ -22,3 +22,12 @@ def test_register_username_different_case_rejected(app):
     c.post("/register", data={"_csrf": CSRF, "full_name": "Dr Copy", "username": "DrA",
                               "email": "other@test.de", "password": pw, "password2": pw})
     assert len(rows(app, "SELECT * FROM doctors")) == 1      # still only ONE doctor        
+
+#
+def test_login_username_any_case(app):
+    make_doctor(app, "dra")                                   # password is "x" (see make_doctor)
+    c = anon_client(app)
+    r = c.post("/login", data={"_csrf": CSRF, "username": "DRA", "password": "x"})
+    assert r.status_code == 302                               # successful login → redirect
+    with c.session_transaction() as s:
+        assert "doctor_id" in s                               # logged in    

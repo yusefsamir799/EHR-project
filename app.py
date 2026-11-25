@@ -242,7 +242,7 @@ def confirm(token):
 def login():
     if request.method == "POST":
         u, pw = request.form.get("username", "").strip(), request.form.get("password", "")
-        d = db().execute("SELECT * FROM doctors WHERE username=? OR email=?", (u, u.lower())).fetchone()
+        d = db().execute("SELECT * FROM doctors WHERE lower(username)=lower(?) OR email=?", (u, u.lower())).fetchone()
         if not d or not check_password_hash(d["password_hash"], pw):
             flash("Wrong username or password.", "danger")
         elif not d["confirmed"]:
