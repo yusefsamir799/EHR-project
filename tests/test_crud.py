@@ -221,6 +221,13 @@ def patient_with_image(app, doc_a):
     assert image_files(app) == {p["image_file"]}          # sanity check: exactly 1 file
     return p["id"], p["image_file"]
 
+#test_edit_without_image_field_does_not_crash
+def test_edit_without_image_field_does_not_crash(app, doc_a, patient_with_image):
+    pid, old_img = patient_with_image
+    r = doc_a.post(f"/patients/{pid}/edit", data={**VALID, "_csrf": CSRF, "remove_image": "1"})
+    assert r.status_code == 302                # saved, no 500 error
+    assert image_of(app, pid) is None          # the image was removed as requested
+
 
 # Situation A: new image + invalid form
 def test_A_failed_edit_keeps_old_image(app, doc_a, patient_with_image):

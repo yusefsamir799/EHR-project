@@ -431,10 +431,10 @@ def patient_edit(pid):
     old = own_patient_or_404(pid)
     if request.method == "POST":
         d, errors = parse_patient_form(old["image_file"])
-         
-        if request.form.get("remove_image") and not request.files.get("image", None).filename:
-                    if request.form.get("remove_image") and not request.files.get("image", None).filename:
-                        d["image_file"] = None
+        new_file = request.files.get("image") 
+        if request.form.get("remove_image") and not (new_file and new_file.filename):
+                  
+            d["image_file"] = None
         if errors:
             if d["image_file"] and d["image_file"] != old["image_file"]:          # new
                 try: os.remove(os.path.join(app.config["UPLOAD_DIR"], d["image_file"]))  # new
