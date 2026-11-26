@@ -561,11 +561,15 @@ def patient_edit(pid):
 @login_required
 def patient_delete(pid):
     p = own_patient_or_404(pid)
-    if p["image_file"]:
-        try: os.remove(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))
-        except OSError: pass
+    # Delete the database row first. If that fails, nothing has changed and the
+    # image is still there. Deleting the file cannot be undone, so it comes last.
     db().execute("DELETE FROM patients WHERE id=? AND doctor_id=?", (pid, g.doctor["id"]))
     db().commit()
+    if p["image_file"]:
+        try:
+            os.remove(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))
+        except OSError:
+            pass  # file missing or locked: the record is deleted; the orphan check removes leftovers
     flash("Patient record deleted.", "info")
     return redirect(url_for("patients"))
 

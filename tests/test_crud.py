@@ -332,4 +332,18 @@ def test_age_invalid_date_returns_none():
     assert ehr.age("not a date") is None
     assert ehr.age("2000-01-01") == 26
 
+#------------------------------------------------------------------row image delete
+def test_failed_delete_keeps_image(app, doc_a):
+    create_patient(doc_a, image=(io.BytesIO(PNG), "scan.png"))
+    p = rows(app, "SELECT id, image_file FROM patients")[0]
+    con = sqlite3.connect(app.config["DATABASE"])
+    con.execute("CREATE TRIGGER block_delete BEFORE DELETE ON patients "
+                "BEGIN SELECT RAISE(ABORT, 'simulated database error'); END")
+    con.commit()
+    con.close()
+    with pytest.raises(sqlite3.IntegrityError):
+        doc_a.post(f"/patients/{p['id']}/delete", data={"_csrf": CSRF})
+    assert len(rows(app, "SELECT * FROM patients")) == 1
+    assert os.path.exists(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))     
+
            
