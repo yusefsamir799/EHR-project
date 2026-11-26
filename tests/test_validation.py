@@ -61,3 +61,19 @@ def test_plausible_boundary_values_are_accepted(app, doc_a, changes):
     r = create_patient(doc_a, **changes)
     assert r.status_code == 302
     assert saved(app) == 1
+# ------------------------------------------------- several invalid vital signs
+def test_all_invalid_vital_signs_are_reported(app, doc_a):
+    r = create_patient(doc_a, weight_kg="900", heart_rate="72.5")
+    html = r.get_data(as_text=True)
+    assert "Weight (kg): 900 is not valid." in html
+    assert "Heart rate (bpm): 72.5 is not valid." in html
+    assert saved(app) == 0
+
+
+def test_typed_vital_signs_are_kept_after_an_error(app, doc_a):
+    r = create_patient(doc_a, weight_kg="900", height_cm="170", bp_sys="120", bp_dia="80")
+    html = r.get_data(as_text=True)
+    assert 'value="900"' in html     # the wrong value stays, so it can be corrected
+    assert 'value="170.0"' in html   # correct values are not lost (height is a decimal)
+    assert 'value="120"' in html
+    assert 'value="80"' in html
