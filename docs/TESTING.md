@@ -89,6 +89,10 @@ runs in a few seconds, so it can be run before every commit.
 - **Arrange - Act - Assert:** each test prepares a situation, performs one action, and checks the result.
 - **Fixtures and isolation:** every test receives a fresh temporary database and upload folder (fixture `app`).
   Tests cannot influence each other, and the real `ehr.db` is never touched.
+- **Independence from the environment:** the tests force demo mode (`SMTP_HOST=""` in the app config), so the
+  result does not depend on the terminal. Before this, a test run with the mail settings loaded sent 6 real
+  emails to fake addresses and `tests/test_ehr.py` failed. Verified with an unreachable SMTP server
+  (`127.0.0.1`, port 1): 6 send attempts before the fix, 0 after.
 - **Checking all storage places:** tests that involve images check both the database row and the file on disk,
   because the bugs found were inconsistencies between the two.
 
@@ -437,8 +441,6 @@ and two cleanup branches that cannot occur in practice. Response times are not m
 - Patient data: abnormal values are not yet highlighted (soft warning); the database has no `CHECK`
   constraints; the form has no `min` / `max` / `maxlength`; only the first invalid vital sign is reported;
   an unknown billing status is replaced silently; image content is not checked, only the file extension.
-- `tests/test_ehr.py` expects demo mode. If the mail settings are loaded in the terminal, it sends real email and fails;
-  run the tests in a terminal without `SMTP_HOST` (`Remove-Item Env:SMTP_HOST`).
 
 ## 10. References
 
