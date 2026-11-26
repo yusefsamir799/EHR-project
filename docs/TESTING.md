@@ -284,6 +284,7 @@ helps honest users and can be bypassed.
 | First / last name | Required, max. 100 characters | empty, 101 characters | 100 characters |
 | Date of birth | `YYYY-MM-DD`, from 1900-01-01 up to today | `05.05.1990`, `2900-01-01`, `1850-01-01` | `1900-01-01` |
 | Gender | One of the radio options | `Robot` | `Female` |
+| Billing status | One of the dropdown options (`open`, `paid`, `insurance`); if not sent, the default `open` | `free` | `paid`, not sent |
 | Phone | Optional, max. 30, only digits, spaces and `+ ( ) / -` | `call me maybe` | `+49 (991) 3615-0` |
 | Insurance number | Optional, max. 30 (no KVNR pattern: patients may be insured abroad) | 31 characters | `A123456780` |
 | Weight / height | Decimal, 0.3–500 kg / 20–260 cm, comma allowed | `abc`, `nan`, `inf`, `900` | `72,5` |
@@ -298,12 +299,13 @@ Two technical gaps were closed: `float("nan")` passed every range check because 
 `nan` are false (now rejected with `math.isfinite()`), and `int(float("72.5"))` silently stored 72
 (decimals in whole-number fields are now rejected).
 
-**Tests.** Written test-first: 18 cases failed against the old code, all pass after the fix.
+**Tests.** Written test-first: 18 cases failed against the old code, all pass after the fix. The billing status
+case (bug 11) was added later the same way: `billing-unknown` failed first, then passed.
 
 | Test | Idea | Technique |
 |---|---|---|
-| `test_implausible_or_too_long_is_rejected` (19 cases) | Every rejected example above stores nothing | Parametrised, equivalence partitioning, boundary values (limit + 1), negative, regression (bug 9) |
-| `test_plausible_boundary_values_are_accepted` (10 cases) | Values exactly at each limit and abnormal but real values are still saved | Boundary values (exact limit), guard against over-correction |
+| `test_implausible_or_too_long_is_rejected` (20 cases) | Every rejected example above stores nothing | Parametrised, equivalence partitioning, boundary values (limit + 1), negative, regression (bugs 9 and 11) |
+| `test_plausible_boundary_values_are_accepted` (12 cases) | Values exactly at each limit, abnormal but real values, and a missing billing status (default `open`) are still saved | Boundary values (exact limit), guard against over-correction |
 
 Every case has a readable id (for example `sys-below-dia`), so a failure names the broken rule.
 Testing both sides of each limit shows the limit is exactly where the rule says; the accepted cases
@@ -403,6 +405,7 @@ cleanup automatically, e.g. nightly.
 | 8 | Editing a patient without an image field crashed (500) | `.filename` called on `None` when the field is missing | Probe test, code review | `test_edit_without_image_field_does_not_crash` | #10 |
 | 9 | Implausible values were saved: systolic below diastolic, half a blood pressure reading, birth year 1850, `nan` as weight, unlimited text length; decimals in whole-number fields were silently cut (72.5 stored as 72) | Validation checked only type and range of single fields; `float("nan")` passes every comparison; `int()` truncates | Field-by-field review, direct SQL type check | `test_implausible_or_too_long_is_rejected`, `test_plausible_boundary_values_are_accepted` | #10 |
 | 10 | Deleting a patient removed the image before the database row; if the database delete failed, the record stayed without its image (permanent loss) | File deleted first, although only the database can roll back | Code review | `test_failed_delete_keeps_image` | #10 |
+| 11 | An unknown billing status (only possible with a manipulated form) was silently replaced by `open` and saved, instead of being rejected | The check corrected the value instead of reporting an error | Field-by-field review | `billing-unknown`, `billing-paid`, `billing-empty` | #11 |
 
 Bugs 2 and 4 were found by searching for the same pattern as an earlier bug elsewhere in the code.
 This is a standard practice after any fix: a cause found once often exists in similar code.
@@ -456,7 +459,7 @@ and two cleanup branches that cannot occur in practice. Response times are not m
 - Real email delivery is tested manually only.
 - Patient data: abnormal values are not yet highlighted (soft warning); the database has no `CHECK`
   constraints; the form has no `min` / `max` / `maxlength`; only the first invalid vital sign is reported;
-  an unknown billing status is replaced silently; image content is not checked, only the file extension.
+  image content is not checked, only the file extension.
 
 ## 10. References
 
