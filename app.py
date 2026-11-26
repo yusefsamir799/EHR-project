@@ -317,6 +317,7 @@ ALLERGY_OPTS = ["Penicillin", "Sulfonamides", "NSAIDs", "Latex", "Pollen", "Nuts
 IMMUNIZATION_OPTS = ["COVID-19", "Influenza", "Tetanus", "MMR", "Hepatitis B", "HPV", "Pneumococcal"]
 GENDERS = ["Female", "Male", "Diverse"]
 
+BILLING_STATUSES = ["open", "paid", "insurance"]
 def own_patient_or_404(pid):
     """Access control: a doctor may only touch his/her own patients."""
     p = db().execute("SELECT * FROM patients WHERE id=? AND doctor_id=?", (pid, g.doctor["id"])).fetchone()
@@ -400,6 +401,15 @@ TEXT_LIMITS = [
 # e.g. "+49 (991) 3615-0" or "0991/3615". Letters are rejected.
 PHONE_RE = re.compile(r"[0-9 +()/-]+")
 
+# Vital signs: (form field, label for the message, number type, lowest, highest).
+# The limits are physically possible values, not normal values (see TESTING.md 5.3).
+VITALS = [
+    ("weight_kg", "Weight (kg)", float, 0.3, 500),
+    ("height_cm", "Height (cm)", float, 20, 260),
+    ("bp_sys", "Systolic blood pressure (mmHg)", int, 40, 300),
+    ("bp_dia", "Diastolic blood pressure (mmHg)", int, 20, 200),
+    ("heart_rate", "Heart rate (bpm)", int, 20, 300),
+]
 
 def parse_patient_form(old_image=None):
     """Read and validate the patient form.
@@ -433,8 +443,10 @@ def parse_patient_form(old_image=None):
     # Radio button and dropdown: only the offered options are valid.
     if d["gender"] not in GENDERS:
         errors.append("Please choose a gender.")
-    if d["billing_status"] not in ("open", "paid", "insurance"):
-        d["billing_status"] = "open"
+    if not d["billing_status"]:
+        d["billing_status"] = "open"  # not sent: use the default
+    elif d["billing_status"] not in BILLING_STATUSES:
+        errors.append("Please choose a billing status.")
 
     # Length limits for all text fields (see TEXT_LIMITS).
     for field, label, limit in TEXT_LIMITS:
@@ -445,18 +457,19 @@ def parse_patient_form(old_image=None):
     if d["phone"] and not PHONE_RE.fullmatch(d["phone"]):
         errors.append("Phone may only contain digits, spaces and + ( ) / -")
 
-    # Vital signs: type and range checks happen in num().
-    try:
-        d["weight_kg"] = num(r.get("weight_kg"), float, 0.3, 500)
-        d["height_cm"] = num(r.get("height_cm"), float, 20, 260)
-        d["bp_sys"] = num(r.get("bp_sys"), int, 40, 300)
-        d["bp_dia"] = num(r.get("bp_dia"), int, 20, 200)
-        d["heart_rate"] = num(r.get("heart_rate"), int, 20, 300)
-    except ValueError as e:
-        errors.append(f"Vital sign value out of range: {e}")
-    else:
-        # Runs only if every vital sign above is a valid number, so the
-        # comparisons below never compare None with a number.
+    # Vital signs: type and range checks happen in num(). Each one is checked on its
+    # own, so every wrong value is reported at once and nothing typed is lost.
+    vitals_ok = True
+    for field, label, cast, lo, hi in VITALS:
+        raw = r.get(field, "").strip()
+        try:
+            d[field] = num(raw, cast, lo, hi)
+        except ValueError:
+            d[field] = raw  # keep the typed text so the doctor can correct it
+            errors.append(f"{label}: {raw} is not valid.")
+            vitals_ok = False
+    if vitals_ok:
+        # Only compare when all values are numbers (never None with a number).
         # A blood pressure reading always has two values: half a reading is
         # incomplete and cannot be interpreted.
         if (d["bp_sys"] is None) != (d["bp_dia"] is None):

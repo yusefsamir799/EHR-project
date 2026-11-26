@@ -35,6 +35,7 @@ def saved(app):
     pytest.param({"lab_results": "x" * 2001}, id="lab-2001"),
     pytest.param({"billing_info": "x" * 2001}, id="billing-2001"),
     pytest.param({"image_caption": "x" * 201}, id="caption-201"),           # caption too long
+    pytest.param({"billing_status": "free"}, id="billing-unknown"),       # not a dropdown option
 ])
 def test_implausible_or_too_long_is_rejected(app, doc_a, changes):
     create_patient(doc_a, **changes)
@@ -53,8 +54,26 @@ def test_implausible_or_too_long_is_rejected(app, doc_a, changes):
     pytest.param({"insurance_no": "A123456780"}, id="kvnr"),         # German KVNR format
     pytest.param({"medical_history": "x" * 2000}, id="history-2000"),        # exactly the limit
     pytest.param({"image_caption": "x" * 200}, id="caption-200"),
+    pytest.param({"billing_status": "paid"}, id="billing-paid"),
+    pytest.param({"billing_status": ""}, id="billing-empty"),             # not sent: default "open"
 ])
 def test_plausible_boundary_values_are_accepted(app, doc_a, changes):
     r = create_patient(doc_a, **changes)
     assert r.status_code == 302
     assert saved(app) == 1
+# ------------------------------------------------- several invalid vital signs
+def test_all_invalid_vital_signs_are_reported(app, doc_a):
+    r = create_patient(doc_a, weight_kg="900", heart_rate="72.5")
+    html = r.get_data(as_text=True)
+    assert "Weight (kg): 900 is not valid." in html
+    assert "Heart rate (bpm): 72.5 is not valid." in html
+    assert saved(app) == 0
+
+
+def test_typed_vital_signs_are_kept_after_an_error(app, doc_a):
+    r = create_patient(doc_a, weight_kg="900", height_cm="170", bp_sys="120", bp_dia="80")
+    html = r.get_data(as_text=True)
+    assert 'value="900"' in html     # the wrong value stays, so it can be corrected
+    assert 'value="170.0"' in html   # correct values are not lost (height is a decimal)
+    assert 'value="120"' in html
+    assert 'value="80"' in html
