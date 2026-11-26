@@ -311,6 +311,8 @@ Details, including the vulnerabilities found, their fixes and how they were test
 - Patient data is validated on the server: type, range, length and plausibility of every field
   (e.g. systolic blood pressure must be higher than diastolic). Rules: [`docs/TESTING.md`](docs/TESTING.md), section 5.3.
 - Uploads: file type whitelist, random file names, 5 MB limit. A rejected create or edit never deletes the existing image and leaves no orphan files.
+- Deleting a patient removes the database row first and the image afterwards, so a failed delete never leaves
+  a record without its image.
 - Session cookies are HttpOnly and SameSite=Lax.
 - Confirmation and reset tokens expire and are single-use.
 - Usernames are case-insensitive at registration and login (`dra` and `DrA` cannot be two different doctors).
@@ -328,6 +330,9 @@ Details, including the vulnerabilities found, their fixes and how they were test
 - Registration reveals whether a username or email is already in use (common trade-off, see docs/SECURITY.md).
 - The SUS results page is public.
 - Sessions are not invalidated after a password reset.
-- Deleting a patient removes the image file before the database row; if the database delete failed, the record would remain without its image.
+- If deleting an image file fails after its patient was deleted, the file stays as an orphan. It is never shown;
+  the orphan check in docs/TESTING.md (6.6) lists such files. A production system would clean them up automatically.
+- Patients are deleted permanently. A production EHR would keep records (soft delete) because of legal retention
+  periods (in Germany at least 10 years, § 630f BGB).
 
 For real use: HTTPS, rate limiting, audit logs, and real SMTP only. Use fictional patient data only.
