@@ -321,6 +321,7 @@ ALLERGY_OPTS = ["Penicillin", "Sulfonamides", "NSAIDs", "Latex", "Pollen", "Nuts
 IMMUNIZATION_OPTS = ["COVID-19", "Influenza", "Tetanus", "MMR", "Hepatitis B", "HPV", "Pneumococcal"]
 GENDERS = ["Female", "Male", "Diverse"]
 
+BILLING_STATUSES = ["open", "paid", "insurance"]
 def own_patient_or_404(pid):
     """Access control: a doctor may only touch his/her own patients."""
     p = db().execute("SELECT * FROM patients WHERE id=? AND doctor_id=?", (pid, g.doctor["id"])).fetchone()
@@ -437,8 +438,10 @@ def parse_patient_form(old_image=None):
     # Radio button and dropdown: only the offered options are valid.
     if d["gender"] not in GENDERS:
         errors.append("Please choose a gender.")
-    if d["billing_status"] not in ("open", "paid", "insurance"):
-        d["billing_status"] = "open"
+    if not d["billing_status"]:
+        d["billing_status"] = "open"  # not sent: use the default
+    elif d["billing_status"] not in BILLING_STATUSES:
+        errors.append("Please choose a billing status.")
 
     # Length limits for all text fields (see TEXT_LIMITS).
     for field, label, limit in TEXT_LIMITS:
