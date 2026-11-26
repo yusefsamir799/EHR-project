@@ -399,10 +399,10 @@ cleanup automatically, e.g. nightly.
 | 4 | Login compared usernames case-sensitively | Same pattern as bug 3 in `login` | Pattern search after bug 3 | `test_login_username_any_case` | #4 |
 | 5 | Forgot password revealed registered emails | Different message for each branch | Security review | `test_forgot_same_message_for_known_and_unknown_email` | #5 |
 | 6 | Demo mode showed links to any browser | No check of the requesting computer | Security review | `test_*_demo_link_*` | #6 |
-| 7 | Login time revealed existing usernames | Short-circuit `or` skipped the hash check | Security review, measurement | `test_login_*_hash*`, `test_dummy_hash_*` | #7 |
-| 8 | Editing a patient without an image field crashed (500) | `.filename` called on `None` when the field is missing | Probe test, code review | `test_edit_without_image_field_does_not_crash` | #9 |
+| 7 | Login time revealed existing usernames | Short-circuit `or` skipped the hash check | Security review, measurement | `test_login_*_hash*`, `test_dummy_hash_*` | #10 |
+| 8 | Editing a patient without an image field crashed (500) | `.filename` called on `None` when the field is missing | Probe test, code review | `test_edit_without_image_field_does_not_crash` | #10 |
 | 9 | Implausible values were saved: systolic below diastolic, half a blood pressure reading, birth year 1850, `nan` as weight, unlimited text length; decimals in whole-number fields were silently cut (72.5 stored as 72) | Validation checked only type and range of single fields; `float("nan")` passes every comparison; `int()` truncates | Field-by-field review, direct SQL type check | `test_implausible_or_too_long_is_rejected`, `test_plausible_boundary_values_are_accepted` | #10 |
-| 10 | Deleting a patient removed the image before the database row; if the database delete failed, the record stayed without its image (permanent loss) | File deleted first, although only the database can roll back | Code review | `test_failed_delete_keeps_image` | #12 |
+| 10 | Deleting a patient removed the image before the database row; if the database delete failed, the record stayed without its image (permanent loss) | File deleted first, although only the database can roll back | Code review | `test_failed_delete_keeps_image` | #10 |
 
 Bugs 2 and 4 were found by searching for the same pattern as an earlier bug elsewhere in the code.
 This is a standard practice after any fix: a cause found once often exists in similar code.
