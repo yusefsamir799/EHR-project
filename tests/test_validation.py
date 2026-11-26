@@ -35,6 +35,7 @@ def saved(app):
     pytest.param({"lab_results": "x" * 2001}, id="lab-2001"),
     pytest.param({"billing_info": "x" * 2001}, id="billing-2001"),
     pytest.param({"image_caption": "x" * 201}, id="caption-201"),           # caption too long
+    pytest.param({"billing_status": "free"}, id="billing-unknown"),       # not a dropdown option
 ])
 def test_implausible_or_too_long_is_rejected(app, doc_a, changes):
     create_patient(doc_a, **changes)
@@ -53,6 +54,8 @@ def test_implausible_or_too_long_is_rejected(app, doc_a, changes):
     pytest.param({"insurance_no": "A123456780"}, id="kvnr"),         # German KVNR format
     pytest.param({"medical_history": "x" * 2000}, id="history-2000"),        # exactly the limit
     pytest.param({"image_caption": "x" * 200}, id="caption-200"),
+    pytest.param({"billing_status": "paid"}, id="billing-paid"),
+    pytest.param({"billing_status": ""}, id="billing-empty"),             # not sent: default "open"
 ])
 def test_plausible_boundary_values_are_accepted(app, doc_a, changes):
     r = create_patient(doc_a, **changes)
