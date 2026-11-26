@@ -18,7 +18,82 @@ A short summary is in the Security notes section of the README.
 | Forgot password | Same response for every email address (no user enumeration) | Fixed, see section 1 |
 | Credentials | SMTP app password only in environment variables, never in the repository | Implemented |
 | Demo mode | Links shown on screen only to a browser on the same computer | Fixed, see section 2 |
-| Login | No rate limiting; unconfirmed accounts get a different message | Open |
+| Login messages | Unknown user, wrong password and unconfirmed account with wrong password get the same message | Checked, see section 3 |
+| Registration | "Already registered" reveals existing accounts | Known limitation, see section 3.4 |
+| Login timing | Password hash is checked for every login attempt, also for unknown users | Fixed, see section 4 |
+| Login | No rate limiting | Open |
+
+---
+
+## Background: account enumeration and healthcare security
+
+This section explains the common idea behind sections 1 to 4: what account enumeration is,
+how it is prevented, and why it matters for an electronic health record (EHR).
+
+### What account enumeration is
+
+Account enumeration is a weakness where an application reveals whether a username or email address
+has an account. Any observable difference between "account exists" and "account does not exist" is enough:
+
+| Channel | Example |
+|---|---|
+| Message text | "An email was sent to ..." vs. "If this address is registered ..." |
+| Status code or redirect | 302 for one case, 200 for the other |
+| Page content or links | a demo link that appears only for registered addresses |
+| Response time | a slow password check that only runs for existing users |
+
+By testing a list of addresses, an attacker obtains the list of real accounts. Enumeration does not give
+access by itself; it is the first step that makes later attacks targeted and efficient.
+
+### Why it matters in an EHR
+
+The accounts in this system belong to doctors, and behind every doctor account are patient records.
+A typical attack chain:
+
+1. **Enumeration:** find out which doctors have an account (and, indirectly, where they work).
+2. **Targeted attack:** guess passwords only for real accounts, reuse passwords leaked from other websites
+   (credential stuffing), or send convincing phishing emails ("Your EHR account has been locked").
+3. **Account takeover:** one successful login gives access to all patient records of that doctor.
+
+Patient records contain health data, which has the highest level of protection in data protection law.
+A breach affects patients who never interacted with the attacker. Preventing step 1 makes steps 2 and 3
+harder, slower and easier to detect.
+
+### The solution: indistinguishable responses, in layers
+
+The principle is that **every failed attempt must look the same from outside**, through every channel.
+No single measure is enough; the measures form layers (defence in depth):
+
+| Layer | Measure | Where in this project | Status |
+|---|---|---|---|
+| Content | Same neutral message for registered and unknown addresses | Forgot password (section 1), login (section 3) | Done |
+| Content | No demo links for remote browsers | Demo mode (section 2) | Done |
+| Time | Password hash checked for every login attempt | Login (section 4) | Done |
+| Time | Send emails in the background | Forgot password with SMTP (section 4.7) | Open |
+| Volume | Rate limiting of login and reset attempts | Login, forgot password | Open |
+| Accepted trade-off | Registration states that a username or email is taken | Registration (section 3.4) | Documented |
+
+The last row shows that enumeration resistance is weighed against usability. Registration usually reveals
+existing accounts because the alternative confuses legitimate users; this is a documented decision,
+not an oversight.
+
+### Relation to healthcare security standards and regulation
+
+| Framework | Relevant requirement | How this project relates |
+|---|---|---|
+| EU GDPR, Article 9 | Health data is a special category of personal data; processing is prohibited unless an exception applies, for example health care provided by professionals bound by secrecy. | The application processes patient health data, so the highest protection level applies, even though only fictional data is used here. |
+| EU GDPR, Article 32 | Appropriate technical and organisational measures for a level of security appropriate to the risk, including a process for regularly testing, assessing and evaluating their effectiveness. | Each security measure has automated tests that run with the test suite; this document records the assessment. |
+| EU GDPR, Article 25 | Data protection by design and by default. | Security issues are handled during development, with tests written before the fixes. |
+| ISO 27799:2025 | Information security controls for health organizations, based on ISO/IEC 27002:2022; its scope explicitly includes electronic health record systems. | Access control, authentication and secure development practices in this project follow the same control areas. |
+| NIST SP 800-63B-4 | Verifiers shall implement rate limiting of failed authentication attempts (at most 100 consecutive failures per account). | Not yet implemented; listed as an open task. |
+| OWASP Web Security Testing Guide and Authentication Cheat Sheet | Consistent responses for failed authentication, including response time; protection against automated attacks. | Sections 1, 3 and 4. |
+
+### Limits of this assessment
+
+This is a university project with fictional data. It is not certified against any of the standards above
+and has not had an external security review. A production EHR would additionally need HTTPS, rate limiting,
+multi-factor authentication for clinicians, audit logging of record access, backups, and an organisational
+information security management system (for example according to ISO/IEC 27001 with ISO 27799).
 
 ---
 
@@ -131,8 +206,8 @@ This has been restricted to local requests, see section 2.
 
 The same idea (do not reveal whether an account exists) applies elsewhere:
 
-- **Login of an unconfirmed account** shows "Please confirm your email address first" instead of the
-  wrong-password message, which reveals that the account exists.
+- **Login of an unconfirmed account**: checked in section 3; not a vulnerability.
+- **Registration** reveals existing accounts: known limitation, section 3.4.
 - **No rate limiting** on login and forgot password, so an attacker can try many addresses or passwords quickly.
 
 ---
@@ -206,3 +281,191 @@ The full test suite passes after the change.
 If the app were deployed behind a reverse proxy on the same machine (e.g. nginx forwarding to Flask),
 every request would appear to come from `127.0.0.1` and the restriction would not apply.
 A deployed system must always configure SMTP; for production, demo mode should be switched off completely.
+
+---
+
+## 3. Login messages and account enumeration
+
+### 3.1 Suspicion
+
+The login page shows "Please confirm your email address first" for unconfirmed accounts.
+The suspicion was that this message reveals that an account exists, like the forgot-password issue in section 1.
+
+### 3.2 Analysis
+
+```python
+if not d or not check_password_hash(d["password_hash"], pw):
+    flash("Wrong username or password.", "danger")
+elif not d["confirmed"]:
+    flash("Please confirm your email address first (check your inbox).", "warning")
+```
+
+The `elif` branch is only reached when the account exists **and** the password is correct.
+
+| Attempt | Message |
+|---|---|
+| unknown username | "Wrong username or password." |
+| existing unconfirmed account, wrong password | "Wrong username or password." |
+| existing unconfirmed account, correct password | "Please confirm your email address first" |
+
+The confirmation hint is only shown to someone who already knows the password, normally the owner.
+Someone guessing usernames or emails always receives the same message. **Result: not a vulnerability; no code change.**
+
+### 3.3 Verification
+
+`test_unconfirmed_account_wrong_password_gets_generic_message` in `tests/test_auth.py` creates an
+unconfirmed doctor and logs in with a wrong password. It asserts that the generic message is shown and the
+confirmation hint is not. The test passes on the existing code and protects this behaviour against future
+changes (for example, swapping the order of the two checks).
+
+### 3.4 Remaining enumeration paths (known limitations)
+
+- **Registration:** registering with a username or email that is already in use shows
+  "Username or email is already registered." This reveals that the account exists. Most web applications
+  accept this trade-off, because the alternative (always answering "check your email" and informing the
+  existing owner by email) makes registration harder to use. Not changed in this project.
+- **Response time at login:** fixed, see section 4.
+- **Response time at forgot password:** with real SMTP, a request for a registered address waits for the
+  email to be sent, while an unknown address is answered immediately (see section 4.5).
+- **No rate limiting:** both paths could be automated without limit (see the overview).
+
+---
+
+## 4. Login response time reveals existing accounts (timing attack)
+
+### 4.1 Security gap
+
+**Summary.** The login page returned the same message for unknown users and wrong passwords,
+but not in the same time. The response time revealed whether a username exists.
+
+**Background.** Passwords are stored as hashes. Hash functions for passwords (Werkzeug uses scrypt) are
+deliberately slow, so that stolen hashes cannot be cracked quickly. Checking one password takes tens of
+milliseconds.
+
+**Cause.** In `login()` the hash check was part of an `or` expression:
+
+```python
+if not d or not check_password_hash(d["password_hash"], pw):
+    flash("Wrong username or password.", "danger")
+```
+
+Python evaluates `or` from left to right and stops at the first true value (short-circuit evaluation).
+For an unknown username, `d` is `None`, so `not d` is true and `check_password_hash` is never called.
+For an existing username, the slow check runs.
+
+**Impact.** An attacker sends login attempts for a list of usernames or email addresses and measures the
+response time. Fast answers mean "no account", slow answers mean "account exists". This produces the same
+result as the message-based enumeration in section 1: a list of real doctor accounts, usable for targeted
+password guessing and phishing. The attack needs no special access and can be fully automated.
+
+**Measurement before the fix** (median of five attempts with a wrong password, Flask test client):
+
+| Username | Response time |
+|---|---|
+| existing (`dra`) | 63.7 ms |
+| unknown (`nobody`) | 0.9 ms |
+
+The difference is about 70-fold and clearly measurable.
+
+### 4.2 Industry practice
+
+| Principle | Source | Meaning |
+|---|---|---|
+| Response time is an enumeration signal | OWASP Web Security Testing Guide, *Testing for Account Enumeration* | Testers compare not only the content of responses but also how long they take. |
+| Run the password hasher for unknown users | Django authentication backend (ticket #20760) | If the user does not exist, Django still runs the default password hasher once "to reduce the timing difference between an existing and a nonexistent user". |
+| Same cost for the dummy check | Django `hashers.py` | The extra hash must use the same algorithm and work factor as real hashes; otherwise the times still differ. |
+| Same response in every failure case | OWASP Authentication Cheat Sheet | Identical message, status code and redirect for unknown user and wrong password. |
+| Rate limiting | OWASP Authentication Cheat Sheet | Limits the number of attempts, so collecting many timing samples becomes impractical. |
+| No timing measurements in automated tests | Django developers, ticket #20760 | Test machines are not controlled environments; timing tests give unreliable results. |
+
+The mitigation reduces the difference to the noise level; it does not guarantee identical times. This is
+accepted practice, because the remaining differences are small compared to network jitter.
+
+### 4.3 Applied fix
+
+```python
+# Hash of a random password, made with the same method and cost as real password hashes.
+# Used by login() for unknown users so every login attempt takes about the same time.
+DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(16))
+
+# in login():
+password_ok = check_password_hash(d["password_hash"] if d else DUMMY_HASH, pw)
+if not d or not password_ok:
+    flash("Wrong username or password.", "danger")
+```
+
+| Industry principle | How it is applied |
+|---|---|
+| Run the hasher for unknown users | `check_password_hash` is called before the `if`, for every attempt. Unknown users are checked against `DUMMY_HASH`. |
+| Same cost as real hashes | `DUMMY_HASH` is created with `generate_password_hash`, the same function and default settings (`scrypt:32768:8:1`) used at registration. |
+| No new way to log in | The dummy password is random and never stored or shown; `if not d` still rejects unknown users. |
+| Same response in every failure case | Message, status code (200) and page are unchanged (see sections 1 and 3). |
+| Rate limiting | Not yet implemented (open task). |
+
+### 4.4 Testing approach
+
+There are two ways to test a timing fix. Only one is suitable for an automated test suite.
+
+| Approach | Idea | Reliable? | Reason |
+|---|---|---|---|
+| **Measure response times** and assert they are similar | Directly checks the symptom | **No** | Times depend on the machine, its current load, power saving and other programs. The same test can pass on one run and fail on the next ("flaky test"). Thresholds that never fail are too loose to detect the bug. |
+| **Check the cause**: count how often the password hash is checked | If the slow check runs for every attempt, the time is equal by construction | **Yes** | The number of calls is deterministic: it is the same on every machine and every run. It fails exactly when the cause of the gap returns. |
+
+The automated tests therefore use the second approach. Time measurement is used once, manually,
+to show that the gap existed and that the fix closes it (4.1 and 4.6).
+
+**How calls are counted.** pytest's `monkeypatch` temporarily replaces `check_password_hash` inside `app.py`
+with a wrapper that records each call and then runs the real function:
+
+```python
+def count_hash_checks(monkeypatch):
+    """Replace check_password_hash with a wrapper that records every call."""
+    calls = []
+    real = ehr.check_password_hash
+    monkeypatch.setattr(ehr, "check_password_hash", lambda h, p: calls.append(h) or real(h, p))
+    return calls
+```
+
+The login behaves exactly as before, because the real function still decides the result.
+After the test, pytest restores the original function automatically.
+
+### 4.5 Tests
+
+| Test | Idea | Why it is needed | Before fix | After fix |
+|---|---|---|---|---|
+| `test_login_unknown_user_still_checks_a_password_hash` | Log in as `nobody`; expect exactly one hash check | Detects the gap itself: without the fix the check is skipped | Fail (0 calls) | Pass |
+| `test_login_existing_user_checks_password_hash_once` | Log in as an existing user with a wrong password; expect exactly one hash check | Protects against an over-correction: checking twice would make existing users slower and create a new gap | Pass | Pass |
+| `test_dummy_hash_uses_same_method_as_real_hashes` | Compare the method prefix of `DUMMY_HASH` (e.g. `scrypt:32768:8:1`) with a freshly generated hash | A dummy with a cheaper method would still be faster; this checks the "same cost" principle | Fail (no `DUMMY_HASH`) | Pass |
+
+All three tests were written before the fix; two failed as expected (red), and all pass after the fix (green).
+The full test suite passes.
+
+### 4.6 Result
+
+| Username | Before | After |
+|---|---|---|
+| existing (`dra`) | 63.7 ms | 57.6 ms |
+| unknown (`nobody`) | 0.9 ms | 58.0 ms |
+
+The difference fell from about 63 ms to below 1 ms, which is within normal measurement noise.
+
+### 4.7 Remaining risks
+
+- **Forgot password with real SMTP:** a request for a registered address waits for the email to be sent,
+  an unknown address is answered immediately. The industry solution is to send emails in the background
+  (job queue), so the response does not wait for delivery. Not implemented in this project.
+- **No rate limiting:** an attacker can still send many attempts; the timing signal is now very small,
+  but rate limiting would add a second layer of protection.
+- **Future change of the hashing method:** if a later Werkzeug version uses a different default, old stored
+  hashes could take a different time than the new dummy hash. Re-hashing passwords at the next successful
+  login would close this gap.
+
+### 4.8 References (all sections)
+
+- OWASP Web Security Testing Guide, Testing for Account Enumeration and Guessable User Account:
+  https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/03-Identity_Management_Testing/04-Testing_for_Account_Enumeration_and_Guessable_User_Account
+- OWASP Authentication Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html
+- Django ticket #20760, timing difference between existing and nonexistent users: https://code.djangoproject.com/ticket/20760
+- EU GDPR (Regulation 2016/679), Articles 9, 25 and 32: https://gdpr-info.eu/
+- ISO 27799:2025, Health informatics - Information security controls in health based on ISO/IEC 27002: https://www.iso.org/standard/84647.html
+- NIST SP 800-63B-4, Digital Identity Guidelines: Authentication and Authenticator Management (2025): https://pages.nist.gov/800-63-4/sp800-63b.html

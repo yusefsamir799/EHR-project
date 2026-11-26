@@ -44,7 +44,8 @@ def app(tmp_path):
     """Fresh database + upload folder for every single test."""
     ehr.app.config.update(TESTING=True,
                           DATABASE=str(tmp_path / "test.db"),
-                          UPLOAD_DIR=str(tmp_path / "uploads"))
+                          UPLOAD_DIR=str(tmp_path / "uploads"),
+                          SMTP_HOST="")  # demo mode: tests never send real email
     os.makedirs(ehr.app.config["UPLOAD_DIR"])
     ehr.init_db()
     yield ehr.app
@@ -221,6 +222,13 @@ def patient_with_image(app, doc_a):
     assert image_files(app) == {p["image_file"]}          # sanity check: exactly 1 file
     return p["id"], p["image_file"]
 
+#test_edit_without_image_field_does_not_crash
+def test_edit_without_image_field_does_not_crash(app, doc_a, patient_with_image):
+    pid, old_img = patient_with_image
+    r = doc_a.post(f"/patients/{pid}/edit", data={**VALID, "_csrf": CSRF, "remove_image": "1"})
+    assert r.status_code == 302                # saved, no 500 error
+    assert image_of(app, pid) is None          # the image was removed as requested
+
 
 # Situation A: new image + invalid form
 def test_A_failed_edit_keeps_old_image(app, doc_a, patient_with_image):
@@ -323,5 +331,19 @@ def test_other_doctor_cannot_delete(app, doc_a, doc_b):
 def test_age_invalid_date_returns_none():
     assert ehr.age("not a date") is None
     assert ehr.age("2000-01-01") == 26
+
+#------------------------------------------------------------------row image delete
+def test_failed_delete_keeps_image(app, doc_a):
+    create_patient(doc_a, image=(io.BytesIO(PNG), "scan.png"))
+    p = rows(app, "SELECT id, image_file FROM patients")[0]
+    con = sqlite3.connect(app.config["DATABASE"])
+    con.execute("CREATE TRIGGER block_delete BEFORE DELETE ON patients "
+                "BEGIN SELECT RAISE(ABORT, 'simulated database error'); END")
+    con.commit()
+    con.close()
+    with pytest.raises(sqlite3.IntegrityError):
+        doc_a.post(f"/patients/{p['id']}/delete", data={"_csrf": CSRF})
+    assert len(rows(app, "SELECT * FROM patients")) == 1
+    assert os.path.exists(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))     
 
            

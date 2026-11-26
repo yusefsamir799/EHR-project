@@ -1,0 +1,60 @@
+"""Plausibility and length checks for the patient form (server side).
+
+Idea: a medical record must hold values that are physically possible,
+but it must NOT reject values that are abnormal yet real (a hypertensive
+crisis of 230/130 is a real reading that a doctor has to be able to save).
+So every rule has a "rejected" test and a "still accepted" boundary test.
+"""
+import pytest
+
+from test_crud import app, doc_a, create_patient, rows  # noqa: F401  (fixtures)
+
+
+def saved(app):
+    return len(rows(app, "SELECT id FROM patients"))
+
+
+# ---------------------------------------------------------------- rejected
+@pytest.mark.parametrize("changes", [
+    pytest.param({"bp_sys": "100", "bp_dia": "120"}, id="sys-below-dia"),     # systolic lower than diastolic
+    pytest.param({"bp_sys": "120", "bp_dia": "120"}, id="sys-equals-dia"),     # systolic equal to diastolic
+    pytest.param({"bp_sys": "120", "bp_dia": ""}, id="only-sys"),        # only half a reading
+    pytest.param({"bp_sys": "", "bp_dia": "80"}, id="only-dia"),         # only half a reading
+    pytest.param({"dob": "1850-01-01"}, id="dob-1850"),                  # older than any living person
+    pytest.param({"weight_kg": "nan"}, id="weight-nan"),                   # "not a number" passes float()
+    pytest.param({"height_cm": "inf"}, id="height-inf"),                   # infinity
+    pytest.param({"heart_rate": "72.5"}, id="pulse-decimal"),                 # whole number expected
+    pytest.param({"bp_sys": "120.9"}, id="sys-decimal"),                    # would be silently cut to 120
+    pytest.param({"first_name": "A" * 101}, id="first-name-101"),              # name too long
+    pytest.param({"last_name": "B" * 101}, id="last-name-101"),
+    pytest.param({"phone": "call me maybe"}, id="phone-letters"),             # letters in a phone number
+    pytest.param({"phone": "1" * 31}, id="phone-31"),                    # phone too long
+    pytest.param({"insurance_no": "X" * 31}, id="insurance-31"),             # insurance number too long
+    pytest.param({"medical_history": "x" * 2001}, id="history-2001"),        # textarea too long
+    pytest.param({"medications": "x" * 2001}, id="medications-2001"),
+    pytest.param({"lab_results": "x" * 2001}, id="lab-2001"),
+    pytest.param({"billing_info": "x" * 2001}, id="billing-2001"),
+    pytest.param({"image_caption": "x" * 201}, id="caption-201"),           # caption too long
+])
+def test_implausible_or_too_long_is_rejected(app, doc_a, changes):
+    create_patient(doc_a, **changes)
+    assert saved(app) == 0
+
+
+# ---------------------------------------------------------------- accepted
+@pytest.mark.parametrize("changes", [
+    pytest.param({"bp_sys": "230", "bp_dia": "130"}, id="bp-230-130"),     # hypertensive crisis: real value
+    pytest.param({"bp_sys": "", "bp_dia": ""}, id="no-bp"),           # no reading at all is fine
+    pytest.param({"dob": "1900-01-01"}, id="dob-1900"),                  # lower boundary
+    pytest.param({"heart_rate": "72"}, id="pulse-72"),
+    pytest.param({"weight_kg": "72,5"}, id="weight-comma"),                  # German decimal comma
+    pytest.param({"first_name": "A" * 100}, id="first-name-100"),              # exactly the limit
+    pytest.param({"phone": "+49 (991) 3615-0"}, id="phone-real"),          # real phone format
+    pytest.param({"insurance_no": "A123456780"}, id="kvnr"),         # German KVNR format
+    pytest.param({"medical_history": "x" * 2000}, id="history-2000"),        # exactly the limit
+    pytest.param({"image_caption": "x" * 200}, id="caption-200"),
+])
+def test_plausible_boundary_values_are_accepted(app, doc_a, changes):
+    r = create_patient(doc_a, **changes)
+    assert r.status_code == 302
+    assert saved(app) == 1

@@ -3,7 +3,7 @@ EHR Application of Health Informatics  (THD, Prof. Dr. Mouzhi Ge)
 Backend: Python + Flask + SQLite.  Frontend: HTML5, CSS3, Bootstrap 5, flatpickr.
 Written from scratch; viewpoint = the doctor.
 """
-import os, re, secrets, smtplib, sqlite3, uuid
+import math, os, re, secrets, smtplib, sqlite3, uuid
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 from functools import wraps
@@ -119,6 +119,11 @@ def load_user():
         g.doctor = db().execute("SELECT * FROM doctors WHERE id=?", (session["doctor_id"],)).fetchone()
         if g.doctor is None:
             session.clear()
+
+
+# Hash of a random password, made with the same method and cost as real password hashes.
+# Used by login() for unknown users so every login attempt takes about the same time.
+DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(16))
 
 def login_required(f):
     @wraps(f)
@@ -253,7 +258,10 @@ def login():
     if request.method == "POST":
         u, pw = request.form.get("username", "").strip(), request.form.get("password", "")
         d = db().execute("SELECT * FROM doctors WHERE lower(username)=lower(?) OR email=?", (u, u.lower())).fetchone()
-        if not d or not check_password_hash(d["password_hash"], pw):
+        # Always run the (deliberately slow) hash check, also for unknown users, so the response time
+        # does not reveal whether an account exists. Unknown users are checked against DUMMY_HASH.
+        password_ok = check_password_hash(d["password_hash"] if d else DUMMY_HASH, pw)
+        if not d or not password_ok:
             flash("Wrong username or password.", "danger")
         elif not d["confirmed"]:
             flash("Please confirm your email address first (check your inbox).", "warning")
@@ -317,15 +325,44 @@ def own_patient_or_404(pid):
     return p
 
 def num(v, cast=float, lo=None, hi=None):
+    """Convert a vital-sign form field to a number and validate it.
+
+    Returns None for an empty field (vital signs are optional).
+    Raises ValueError(original text) if the value is not a usable number,
+    so parse_patient_form can name the bad input in its error message.
+    cast=int is used for values that are measured as whole numbers
+    (blood pressure, heart rate); cast=float for weight and height.
+    """
+    # Form values are always text. Accept the German decimal comma ("72,5").
     v = (v or "").strip().replace(",", ".")
-    if not v: return None
+    if not v:
+        return None  # not measured: stored as NULL
+
     try:
-        x = cast(float(v)) if cast is int else float(v)
+        x = float(v)
     except ValueError:
+        raise ValueError(v)  # e.g. "abc"
+
+    # float() also accepts "nan" and "inf". nan compares False with every
+    # number, so it would slip through the range check below and end up
+    # in the record (and in the BMI). Reject both explicitly.
+    if not math.isfinite(x):
         raise ValueError(v)
+
+    # Blood pressure and heart rate are recorded as whole numbers.
+    # Reject decimals instead of silently cutting them (72.5 -> 72),
+    # so the record never contains a value the doctor did not enter.
+    if cast is int:
+        if not x.is_integer():
+            raise ValueError(v)
+        x = int(x)
+
+        # Hard limits: values outside are physically impossible (typos),
+    # not merely abnormal. Abnormal but real values must still be saved.
     if (lo is not None and x < lo) or (hi is not None and x > hi):
         raise ValueError(v)
     return x
+
 
 def save_image(file, old=None):
     if not file or not file.filename:
@@ -337,19 +374,78 @@ def save_image(file, old=None):
     file.save(os.path.join(app.config["UPLOAD_DIR"], secure_filename(name)))
     return name, None
 
+
+TEXT_LIMITS = [  # (form field, label for the message, maximum characters)
+    ("first_name", "First name", 100), ("last_name", "Last name", 100),
+    ("phone", "Phone", 30), ("insurance_no", "Insurance number", 30),
+    ("medical_history", "Medical history", 2000), ("medications", "Medications", 2000),
+    ("lab_results", "Lab results", 2000), ("billing_info", "Billing info", 2000),
+    ("image_caption", "Image caption", 200),
+]
+PHONE_RE = re.compile(r"[0-9 +()/-]+")
+
+# Maximum lengths per text field: (form field, label for the message, max characters).
+# They keep records readable, stop accidental pastes of huge text and limit
+# database growth. Names allow 100 characters for long or double names; free-text
+# medical fields allow 2000 (about one page).
+TEXT_LIMITS = [
+    ("first_name", "First name", 100), ("last_name", "Last name", 100),
+    ("phone", "Phone", 30), ("insurance_no", "Insurance number", 30),
+    ("medical_history", "Medical history", 2000), ("medications", "Medications", 2000),
+    ("lab_results", "Lab results", 2000), ("billing_info", "Billing info", 2000),
+    ("image_caption", "Image caption", 200),
+]
+
+# Phone numbers: digits plus the separators used in real numbers,
+# e.g. "+49 (991) 3615-0" or "0991/3615". Letters are rejected.
+PHONE_RE = re.compile(r"[0-9 +()/-]+")
+
+
 def parse_patient_form(old_image=None):
+    """Read and validate the patient form.
+
+    Returns (data, errors). If errors is not empty, the caller must not save
+    anything and shows the form again with the messages.
+    Rule: reject values that are impossible, accept values that are only
+    abnormal (e.g. blood pressure 230/130 is a real emergency reading).
+    """
     r, errors = request.form, []
     d = {k: r.get(k, "").strip() for k in
          ("first_name", "last_name", "dob", "gender", "phone", "insurance_no", "medical_history", "medications",
           "lab_results", "billing_info", "billing_status", "image_caption")}
+
+    # Required fields
     for k in ("first_name", "last_name"):
-        if not d[k]: errors.append(f"{k.replace('_',' ').title()} is required.")
+        if not d[k]:
+            errors.append(f"{k.replace('_', ' ').title()} is required.")
+
+    # Date of birth: must be a real date in ISO format (what the date picker sends),
+    # not in the future, and not before 1900 (older than any living person).
     try:
-        if datetime.strptime(d["dob"], "%Y-%m-%d") > datetime.now(): errors.append("Date of birth cannot be in the future.")
+        born = datetime.strptime(d["dob"], "%Y-%m-%d")
+        if born > datetime.now():
+            errors.append("Date of birth cannot be in the future.")
+        if born < datetime(1900, 1, 1):
+            errors.append("Date of birth cannot be before 1900.")
     except ValueError:
         errors.append("Date of birth is required (YYYY-MM-DD).")
-    if d["gender"] not in GENDERS: errors.append("Please choose a gender.")
-    if d["billing_status"] not in ("open", "paid", "insurance"): d["billing_status"] = "open"
+
+    # Radio button and dropdown: only the offered options are valid.
+    if d["gender"] not in GENDERS:
+        errors.append("Please choose a gender.")
+    if d["billing_status"] not in ("open", "paid", "insurance"):
+        d["billing_status"] = "open"
+
+    # Length limits for all text fields (see TEXT_LIMITS).
+    for field, label, limit in TEXT_LIMITS:
+        if len(d[field]) > limit:
+            errors.append(f"{label} is too long (maximum {limit} characters).")
+
+    # Phone is optional; if given, the whole text must match the allowed characters.
+    if d["phone"] and not PHONE_RE.fullmatch(d["phone"]):
+        errors.append("Phone may only contain digits, spaces and + ( ) / -")
+
+    # Vital signs: type and range checks happen in num().
     try:
         d["weight_kg"] = num(r.get("weight_kg"), float, 0.3, 500)
         d["height_cm"] = num(r.get("height_cm"), float, 20, 260)
@@ -358,11 +454,27 @@ def parse_patient_form(old_image=None):
         d["heart_rate"] = num(r.get("heart_rate"), int, 20, 300)
     except ValueError as e:
         errors.append(f"Vital sign value out of range: {e}")
+    else:
+        # Runs only if every vital sign above is a valid number, so the
+        # comparisons below never compare None with a number.
+        # A blood pressure reading always has two values: half a reading is
+        # incomplete and cannot be interpreted.
+        if (d["bp_sys"] is None) != (d["bp_dia"] is None):
+            errors.append("Blood pressure needs both values (systolic and diastolic).")
+        # Systolic (heart contracting) is always higher than diastolic
+        # (heart relaxing). Equal or lower values are typos or swapped fields.
+        elif d["bp_sys"] is not None and d["bp_sys"] <= d["bp_dia"]:
+            errors.append("Systolic blood pressure must be higher than diastolic.")
+
+    # Checkboxes: keep only the offered options, ignore anything else.
     d["allergies"] = ",".join(a for a in r.getlist("allergies") if a in ALLERGY_OPTS)
     d["immunizations"] = ",".join(a for a in r.getlist("immunizations") if a in IMMUNIZATION_OPTS)
+
     d["image_file"], err = save_image(request.files.get("image"), old_image)
-    if err: errors.append(err)
+    if err:
+        errors.append(err)
     return d, errors
+
 
 COLS = ["first_name","last_name","dob","gender","phone","insurance_no","medical_history","medications","allergies",
         "immunizations","lab_results","weight_kg","height_cm","bp_sys","bp_dia","heart_rate","billing_info",
@@ -423,10 +535,10 @@ def patient_edit(pid):
     old = own_patient_or_404(pid)
     if request.method == "POST":
         d, errors = parse_patient_form(old["image_file"])
-         
-        if request.form.get("remove_image") and not request.files.get("image", None).filename:
-                    if request.form.get("remove_image") and not request.files.get("image", None).filename:
-                        d["image_file"] = None
+        new_file = request.files.get("image") 
+        if request.form.get("remove_image") and not (new_file and new_file.filename):
+                  
+            d["image_file"] = None
         if errors:
             if d["image_file"] and d["image_file"] != old["image_file"]:          # new
                 try: os.remove(os.path.join(app.config["UPLOAD_DIR"], d["image_file"]))  # new
@@ -449,11 +561,15 @@ def patient_edit(pid):
 @login_required
 def patient_delete(pid):
     p = own_patient_or_404(pid)
-    if p["image_file"]:
-        try: os.remove(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))
-        except OSError: pass
+    # Delete the database row first. If that fails, nothing has changed and the
+    # image is still there. Deleting the file cannot be undone, so it comes last.
     db().execute("DELETE FROM patients WHERE id=? AND doctor_id=?", (pid, g.doctor["id"]))
     db().commit()
+    if p["image_file"]:
+        try:
+            os.remove(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))
+        except OSError:
+            pass  # file missing or locked: the record is deleted; the orphan check removes leftovers
     flash("Patient record deleted.", "info")
     return redirect(url_for("patients"))
 

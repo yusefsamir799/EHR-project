@@ -1,45 +1,176 @@
 # Testing documentation
 
-This document describes how the EHR application is tested: the test strategy, how to run the tests,
-what every automated test checks, the manual tests, and the bugs that the tests found.
+This document describes how the EHR application was tested: why testing matters for health software,
+which testing methods were used and what they are called in software engineering, every automated test
+with its purpose, the manual tests, and the bugs that testing found.
 
-## 1. Strategy
+## 1. Why testing matters in health software
 
-| Level | What is tested | Tools | Where |
+An EHR stores data that clinical decisions are based on. Software errors therefore have consequences
+beyond inconvenience:
+
+| Risk | Example from this project | Protected by |
+|---|---|---|
+| **Data integrity**: clinical data is lost or wrong | A failed edit deleted a patient's radiology image (bug 1) | CRUD and image tests |
+| **Confidentiality**: data reaches the wrong person | A doctor opening another doctor's patient; account enumeration | Access-control and security tests |
+| **Availability**: the system fails when needed | A crash when an image file is missing | Robustness tests |
+| **Validity of input**: implausible values are stored | A blood pressure of 999 or a birth date in the future | Validation tests |
+
+Two frameworks make testing an explicit obligation:
+
+- **EU GDPR, Article 32(1)(d)** requires "a process for regularly testing, assessing and evaluating the
+  effectiveness of technical and organisational measures" for processing personal data. Health data is a
+  special category (Article 9). The automated test suite is such a process: it checks the security measures
+  on every run.
+- **IEC 62304** (medical device software life cycle) structures verification into unit verification,
+  integration testing and system testing, with traceability from requirements to tests. An EHR is not
+  necessarily a medical device, but IEC 62304 is the reference model for verifying health software, and
+  this project follows the same levels (section 2.3).
+
+## 2. Testing methods
+
+### 2.1 Test-first bug fixing (Test-Driven Development, "red, green")
+
+**Professional name:** Test-Driven Development (TDD), with the cycle *red - green - refactor*.
+When applied to a known bug, the first test is called a **bug reproduction test** or **failing test**.
+
+**Idea:** before changing the code, write a test that describes the correct behaviour and run it.
+It must fail (red), which proves that the bug exists and that the test detects it. Then fix the code until
+the test passes (green). Clean up afterwards if needed (refactor), with the test as a safety net.
+
+**Why it improves testing:** a test that has never failed may not test anything. Red first proves the test
+is effective; green afterwards proves the fix works. In this project every bug fix (section 7) followed
+this cycle.
+
+### 2.2 Validating a test that passes immediately (negative control)
+
+**Professional name:** sanity check of the test, also called a **negative control**. The systematic,
+automated version of the idea is **mutation testing**: deliberately introduce small errors into the code and
+check that the tests notice them.
+
+**Idea:** when a test passes on the first run (because the code is already correct), change the input or
+the code temporarily so that the test *should* fail, and confirm that it does.
+
+**Examples:** the date-of-birth test was checked with a valid date (it failed as expected); the
+unconfirmed-login test was checked with the correct password and with the two checks in `login()` swapped
+(both failed as expected).
+
+### 2.3 Test levels (test pyramid)
+
+| Level | What it tests | Tools | Share in this project |
 |---|---|---|---|
-| Unit tests | Single functions without database or web request (e.g. `age()`) | pytest | `tests/test_crud.py` (section UNIT TESTS) |
-| Integration tests | Routes end to end: request, validation, database, files, response | pytest + Flask test client | `tests/test_crud.py`, `tests/test_auth.py` |
-| End-to-end script | The original full user flow | plain Python script | `tests/test_ehr.py` |
-| Manual tests | Real email via SMTP, user interface in the browser | browser, Gmail | section 5 |
-| Usability | System Usability Scale questionnaire | /sus | project report |
+| **Unit tests** | One function in isolation, no database or web request (e.g. `age()`) | pytest | few |
+| **Integration tests** | A route end to end: request, validation, database, files, response | pytest, Flask test client | most |
+| **System / end-to-end tests** | A full user flow through the application | `tests/test_ehr.py`, manual browser tests | few |
 
-### Principles
+Many fast unit and integration tests and few slow end-to-end tests give fast feedback while still covering
+real use. These levels correspond to unit verification, integration testing and system testing in IEC 62304.
 
-- **Isolation:** every test gets a fresh temporary database and upload folder (fixture `app`).
-  The real `ehr.db` and `uploads/` are never touched.
-- **Arrange, Act, Assert:** each test prepares a situation, performs one action, and checks the result.
-- **Check both storage places:** tests that involve images check the database row and the file on disk.
-- **One change per test:** a test sends a valid patient and changes only the field under test,
-  so a rejection can only have one cause.
-- **Red, then green:** for every bug, a test was written first and shown to fail on the old code,
-  then the code was fixed and the test passed.
-- **No real email in automated tests:** `send_mail()` is replaced with `monkeypatch` where needed;
-  real SMTP is tested manually.
+### 2.4 Regression testing
 
-## 2. Running the tests
+**Idea:** once a bug is fixed, its test stays in the suite and runs every time. If a later change brings the
+bug back, the test fails immediately.
+
+**Why it matters:** with seven team members editing the same files, regressions are likely. The full suite
+runs in a few seconds, so it can be run before every commit.
+
+### 2.5 Test design techniques
+
+| Technique | Idea | Example |
+|---|---|---|
+| **Equivalence partitioning** | Inputs that the code treats the same way form a class; one test per class is enough | Valid patient, invalid sex, non-numeric weight |
+| **Boundary value analysis** | Errors are most likely at the edges of allowed ranges | Image just over 5 MB; date of birth in the future |
+| **Negative testing** | Check that invalid input and unauthorised actions are *rejected* | Missing CSRF token, another doctor's patient, delete via GET |
+| **Parametrised tests** | One test function runs once per input case | `test_create_rejects_invalid_input` runs for 7 invalid inputs |
+| **One change per test** | Start from valid data and change only the field under test | `create_patient(doc_a, bp_sys="999")` |
+
+### 2.6 Test structure and isolation
+
+- **Arrange - Act - Assert:** each test prepares a situation, performs one action, and checks the result.
+- **Fixtures and isolation:** every test receives a fresh temporary database and upload folder (fixture `app`).
+  Tests cannot influence each other, and the real `ehr.db` is never touched.
+- **Independence from the environment:** the tests force demo mode (`SMTP_HOST=""` in the app config), so the
+  result does not depend on the terminal. Before this, a test run with the mail settings loaded sent 6 real
+  emails to fake addresses and `tests/test_ehr.py` failed. Verified with an unreachable SMTP server
+  (`127.0.0.1`, port 1): 6 send attempts before the fix, 0 after.
+- **Checking all storage places:** tests that involve images check both the database row and the file on disk,
+  because the bugs found were inconsistencies between the two.
+
+### 2.7 Test doubles and environment simulation
+
+**Professional name:** test doubles (umbrella term for stubs, mocks and spies), implemented with pytest's
+`monkeypatch`.
+
+| Double | Idea | Example |
+|---|---|---|
+| **Stub** | Replace a dependency with a fixed answer | `send_mail` replaced by a function that returns `True`, to simulate a working email server without network or account |
+| **Spy** | Wrap the real function and record its calls | `check_password_hash` wrapped to count calls in the timing tests |
+| **Environment simulation** | Change request properties | `environ_base={"REMOTE_ADDR": "203.0.113.5"}` simulates a browser on another computer |
+| **Fault injection** | Make a component fail on purpose | A trigger in the test database aborts every delete, to check that a failed delete keeps the record and its image (bug 10) |
+
+**Why:** tests stay fast, deterministic and independent of external systems. Behaviour that cannot be tested
+reliably this way (real email delivery) is tested manually.
+
+### 2.8 Testing the cause instead of the symptom
+
+**Idea:** when the symptom cannot be measured reliably, test the cause.
+For the timing attack (`docs/SECURITY.md`, section 4), response times vary with machine load, so a timing
+assertion would be a **flaky test** (passes and fails randomly). The tests instead count whether the password
+hash check runs, which is deterministic.
+
+### 2.9 Security testing
+
+Security requirements are tested like functional requirements: access control between doctors, CSRF
+protection, login required, delete only via POST, account enumeration through messages, page content and
+timing. The test cases follow the OWASP Web Security Testing Guide. Details: `docs/SECURITY.md`.
+
+### 2.10 Coverage analysis
+
+**Professional name:** statement coverage (a white-box metric), measured with `coverage.py`.
+
+**Idea:** coverage shows which lines of `app.py` no test executes; those are candidates for new tests.
+Coverage shows what was *run*, not whether results were *checked*, so it guides testing but does not replace
+meaningful assertions.
+
+### 2.11 Debugging
+
+The first bug was found and diagnosed with a standard debugging procedure:
+
+1. **Reproduce** the failure on purpose with known steps.
+2. **Instrument** the code with temporary output (`print`) to observe the order of events.
+3. **Find the root cause** (root cause analysis): the first point where the program state differs from the expectation.
+4. **Fix** the cause, not the symptom, and **verify** with the reproduction steps and an automated test.
+
+### 2.12 Manual and exploratory testing
+
+Some behaviour depends on external systems or on human perception and is tested manually:
+real email delivery via SMTP, the user interface in the browser, and the complete demo flow.
+Exploratory testing (trying unusual actions without a script) raised several of the questions that led to new tests.
+
+### 2.13 Static analysis
+
+`ruff` and `pylint` check the code without running it (style, unused code, risky constructs).
+They complement tests but do not replace them.
+
+### 2.14 Usability evaluation
+
+The System Usability Scale (SUS) questionnaire at `/sus` evaluates usability with real participants.
+Results and the score calculation are part of the project report.
+
+## 3. Running the tests
 
 ```bash
 pip install pytest coverage
 python -m pytest tests/ -v                       # all tests
 python -m pytest tests/test_auth.py -v           # one file
-python -m pytest tests/ -v -k forgot             # only tests whose name contains "forgot"
+python -m pytest tests/ -v -k forgot             # tests whose name contains "forgot"
 python -m coverage run -m pytest tests/          # with coverage measurement
-python -m coverage report -m --include=app.py    # coverage report; "Missing" lists untested lines
+python -m coverage report -m --include=app.py    # "Missing" lists untested lines
 ```
 
-## 3. Test helpers
+## 4. Test helpers
 
-Defined in `tests/test_crud.py` and imported by `tests/test_auth.py`.
+Defined in `tests/test_crud.py` (and `count_hash_checks` in `tests/test_auth.py`).
 
 | Helper | Purpose |
 |---|---|
@@ -51,124 +182,258 @@ Defined in `tests/test_crud.py` and imported by `tests/test_auth.py`.
 | `edit(client, pid, **changes)` | Submits the edit form like a browser (empty file field if no image) |
 | `rows(app, sql)` | Runs SQL on the test database and returns the rows |
 | `image_files(app)`, `image_of(app, pid)` | Files in the upload folder; image name stored for a patient |
+| `count_hash_checks(monkeypatch)` | Spy that records every call of `check_password_hash` |
 | `PNG`, `VALID`, `CSRF` | A 1x1 test image, a complete valid patient, the test CSRF token |
 
-## 4. Automated tests
+## 5. Automated tests
 
-### 4.1 Patient CRUD (`tests/test_crud.py`)
+Each table lists the idea of the test and the technique it uses (section 2).
+
+### 5.1 Patient CRUD (`tests/test_crud.py`)
 
 **Create**
 
-| Test | Checks |
-|---|---|
-| `test_create_saves_all_fields` | All field types are saved, including checkboxes and the image file |
-| `test_create_rejects_invalid_input` (7 cases) | Nothing is saved for: empty first name, future date of birth, wrongly formatted date (`05.05.1990`), missing date of birth, invalid sex, blood pressure 999, non-numeric weight |
-| `test_create_ignores_unknown_checkbox_values` | Checkbox values that are not offered in the form are dropped |
-| `test_create_without_csrf_is_blocked` | A POST without CSRF token returns 400 and saves nothing |
-| `test_create_requires_login` | The form redirects to login when not logged in |
-| `test_create_invalid_with_image_leaves_no_file` | A rejected form with an image leaves no orphan file |
-| `test_create_image_too_large_rejected` | An image over 5 MB returns 413 and saves nothing |
+| Test | Idea | Technique |
+|---|---|---|
+| `test_create_saves_all_fields` | All field types, including checkboxes and the image file, are stored correctly | Integration, all storage places |
+| `test_create_rejects_invalid_input` (7 cases) | Nothing is stored for an empty first name, a future, wrongly formatted or missing date of birth, an invalid sex, blood pressure 999, a non-numeric weight | Parametrised, equivalence partitioning, negative |
+| `test_create_ignores_unknown_checkbox_values` | Values not offered in the form are dropped | Negative |
+| `test_create_without_csrf_is_blocked` | A POST without CSRF token returns 400 and stores nothing | Security |
+| `test_create_requires_login` | The form redirects to login when not logged in | Security |
+| `test_create_invalid_with_image_leaves_no_file` | A rejected form leaves no orphan image file | Regression (bug 2) |
+| `test_create_image_too_large_rejected` | An image over 5 MB returns 413 and stores nothing | Boundary value |
 
 **Read**
 
-| Test | Checks |
-|---|---|
-| `test_list_and_view_own_patient` | The patient appears in the list and the detail page loads |
-| `test_search` | Search finds matching patients only |
-| `test_other_doctor_cannot_read` | Another doctor gets 404 for the patient and the image and does not see it in the list |
+| Test | Idea | Technique |
+|---|---|---|
+| `test_list_and_view_own_patient` | The patient appears in the list and the detail page loads | Integration |
+| `test_search` | Search finds matching patients only | Integration |
+| `test_other_doctor_cannot_read` | Another doctor gets 404 for the record and the image and does not see it in the list | Security (access control) |
 
 **Update**
 
-| Test | Checks |
-|---|---|
-| `test_update_changes_row` | An edit changes the database row |
-| `test_other_doctor_cannot_update` | Another doctor gets 404 and the row is unchanged |
-
-**Image handling** (bug fix, see section 6)
-
-| Test | Situation | Checks |
+| Test | Idea | Technique |
 |---|---|---|
-| `test_A_failed_edit_keeps_old_image` | New image and invalid form | The old image is kept in the database and on disk |
-| `test_A_failed_edit_leaves_no_orphan_file` | New image and invalid form | The new upload is removed again |
-| `test_B_replace_image_deletes_old_file` | New image and valid form | The old file is deleted, the new one is shown |
-| `test_C1_remove_image_with_error_keeps_image` | "Remove image" and invalid form | The image is kept |
-| `test_C2_remove_image_deletes_file` | "Remove image" and valid form | Database entry and file are removed |
-| `test_edit_without_new_image_keeps_image` | Edit without touching the image | Image unchanged |
-| `test_replace_image_when_old_file_missing` | Old file already missing on disk | No crash; new image saved |
+| `test_update_changes_row` | An edit changes the database row | Integration |
+| `test_other_doctor_cannot_update` | Another doctor gets 404 and nothing changes | Security (access control) |
+
+**Image handling**
+
+| Test | Idea | Technique |
+|---|---|---|
+| `test_A_failed_edit_keeps_old_image` | New image and invalid form: the old image stays in the database and on disk | Regression (bug 1) |
+| `test_A_failed_edit_leaves_no_orphan_file` | New image and invalid form: the new upload is removed again | Regression (bug 1) |
+| `test_B_replace_image_deletes_old_file` | New image and valid form: the old file is deleted, the new one is served | Guard for the fix |
+| `test_C1_remove_image_with_error_keeps_image` | "Remove image" and invalid form: the image is kept | Regression (bug 1) |
+| `test_C2_remove_image_deletes_file` | "Remove image" and valid form: database entry and file are removed | Integration |
+| `test_edit_without_new_image_keeps_image` | An edit without touching the image leaves it unchanged | Integration |
+| `test_replace_image_when_old_file_missing` | The old file is already missing on disk: no crash, new image saved | Robustness |
+| `test_edit_without_image_field_does_not_crash` | An edit with "Remove image" and no image field at all (as a script or modified form could send) is saved instead of crashing | Regression (bug 8), negative |
 
 **Delete**
 
-| Test | Checks |
-|---|---|
-| `test_delete_removes_row_and_image` | Row and image file are deleted |
-| `test_delete_needs_post` | A GET request (e.g. a link) cannot delete (405) |
-| `test_other_doctor_cannot_delete` | Another doctor gets 404 and nothing is deleted |
-| `test_delete_patient_when_image_file_missing` | No crash if the image file is already missing |
+| Test | Idea | Technique |
+|---|---|---|
+| `test_delete_removes_row_and_image` | Row and image file are deleted | Integration |
+| `test_delete_needs_post` | A GET request, e.g. a link, cannot delete (405) | Security |
+| `test_other_doctor_cannot_delete` | Another doctor gets 404 and nothing is deleted | Security (access control) |
+| `test_delete_patient_when_image_file_missing` | No crash if the image file is already missing | Robustness |
+| `test_failed_delete_keeps_image` | If the database delete fails, the record and its image both stay. A trigger in the test database makes the delete fail for real | Fault injection, regression (bug 10) |
 
 **Unit tests**
 
-| Test | Checks |
-|---|---|
-| `test_age_invalid_date_returns_none` | `age()` returns `None` for an invalid date and the correct age for a valid one |
+| Test | Idea | Technique |
+|---|---|---|
+| `test_age_invalid_date_returns_none` | `age()` returns `None` for an invalid date and the correct age for a valid one | Unit |
 
-### 4.2 Authentication (`tests/test_auth.py`)
+### 5.2 Authentication and account security (`tests/test_auth.py`)
 
-| Test | Checks |
-|---|---|
-| `test_login_wrong_password` | Wrong password: login page shown again (200), message shown, not logged in |
-| `test_register_username_different_case_rejected` | `DrA` cannot register when `dra` exists |
-| `test_login_username_any_case` | A doctor registered as `dra` can log in as `DRA` |
-| `test_forgot_same_message_for_known_and_unknown_email` | Registered and unknown emails get the same message (no user enumeration); `send_mail()` replaced with monkeypatch to simulate a working SMTP server |
-| `test_forgot_demo_link_hidden_for_remote_request` | In demo mode, a browser on another computer sees no reset link |
-| `test_forgot_demo_link_shown_for_local_request` | In demo mode, a browser on the same computer still sees the reset link |
-| `test_register_demo_link_hidden_for_remote_request` | In demo mode, a browser on another computer sees no confirmation link |
+| Test | Idea | Technique |
+|---|---|---|
+| `test_login_wrong_password` | Wrong password: login page again, message shown, not logged in | Negative |
+| `test_register_username_different_case_rejected` | `DrA` cannot register when `dra` exists | Regression (bug 3) |
+| `test_login_username_any_case` | A doctor registered as `dra` can log in as `DRA` | Regression (bug 4) |
+| `test_forgot_same_message_for_known_and_unknown_email` | Registered and unknown addresses get the same message | Security, stub (`send_mail`), regression (bug 5) |
+| `test_forgot_demo_link_hidden_for_remote_request` | In demo mode, a browser on another computer sees no reset link | Security, environment simulation, regression (bug 6) |
+| `test_forgot_demo_link_shown_for_local_request` | In demo mode, the local browser still sees the link | Guard for the fix |
+| `test_register_demo_link_hidden_for_remote_request` | In demo mode, a remote browser sees no confirmation link | Security, environment simulation |
+| `test_unconfirmed_account_wrong_password_gets_generic_message` | An unconfirmed account with a wrong password gets the same message as an unknown user | Security, negative control |
+| `test_login_unknown_user_still_checks_a_password_hash` | The password hash check runs for an unknown user | Security, spy, cause instead of symptom, regression (bug 7) |
+| `test_login_existing_user_checks_password_hash_once` | The check runs exactly once for an existing user, not twice | Guard against over-correction |
+| `test_dummy_hash_uses_same_method_as_real_hashes` | The dummy hash uses the same algorithm and cost as real hashes | Security |
 
-Requests from another computer are simulated with `environ_base={"REMOTE_ADDR": "203.0.113.5"}`
-(an address reserved for documentation).
+### 5.3 Patient data validation (`tests/test_validation.py`)
 
-### 4.3 Original end-to-end script (`tests/test_ehr.py`)
+**Why.** Clinical decisions are made from the record, so a wrong value is worse than a missing one.
+Validation must reject values that are impossible (typos, swapped fields, nonsense) but accept values
+that are abnormal yet real. A blood pressure of 230/130 is a hypertensive emergency, not an error;
+if the form refused it, the doctor could only save nothing or a false value. Clinical systems
+therefore separate hard limits (value cannot exist: not saved, error shown) from soft warnings
+(value is critical: saved and highlighted; planned, see section 9).
 
-Runs one full flow in sequence: login required for patients, registration, weak password rejected,
-login blocked until confirmed, confirmation, create / view / update / search patient, image upload and
-rejection of a wrong file type, access control between two doctors, forgot password, SUS score
-calculation (scores 100 and 0 give mean 50), delete.
+**Where.** SQLite does not enforce column types (it stored `'heavy'` as a weight in a direct insert,
+see 6.5), and `?` placeholders only prevent SQL injection, not wrong values. The server-side checks in
+`parse_patient_form()` and `num()` are therefore the authoritative validation; the browser form only
+helps honest users and can be bypassed.
 
-## 5. Manual tests
+**Rules.**
 
-### 5.1 Real email (SMTP)
+| Field | Rule | Rejected | Accepted |
+|---|---|---|---|
+| First / last name | Required, max. 100 characters | empty, 101 characters | 100 characters |
+| Date of birth | `YYYY-MM-DD`, from 1900-01-01 up to today | `05.05.1990`, `2900-01-01`, `1850-01-01` | `1900-01-01` |
+| Gender | One of the radio options | `Robot` | `Female` |
+| Phone | Optional, max. 30, only digits, spaces and `+ ( ) / -` | `call me maybe` | `+49 (991) 3615-0` |
+| Insurance number | Optional, max. 30 (no KVNR pattern: patients may be insured abroad) | 31 characters | `A123456780` |
+| Weight / height | Decimal, 0.3–500 kg / 20–260 cm, comma allowed | `abc`, `nan`, `inf`, `900` | `72,5` |
+| Systolic / diastolic BP | Whole numbers, 40–300 / 20–200 | `120.9`, `999` | `230` / `130` |
+| Blood pressure pair | Both values or neither; systolic higher than diastolic | `100/120`, `120/120`, one value only | `230/130`, both empty |
+| Heart rate | Whole number, 20–300 | `72.5`, `10` | `72` |
+| Medical history, medications, lab results, billing info | Max. 2000 characters | 2001 | 2000 |
+| Image caption | Max. 200 characters | 201 | 200 |
 
-Performed with Gmail (`smtp.gmail.com`, port 587, STARTTLS, app password).
+Ranges are hard limits for physically impossible values, deliberately wider than normal values.
+Two technical gaps were closed: `float("nan")` passed every range check because all comparisons with
+`nan` are false (now rejected with `math.isfinite()`), and `int(float("72.5"))` silently stored 72
+(decimals in whole-number fields are now rejected).
+
+**Tests.** Written test-first: 18 cases failed against the old code, all pass after the fix.
+
+| Test | Idea | Technique |
+|---|---|---|
+| `test_implausible_or_too_long_is_rejected` (19 cases) | Every rejected example above stores nothing | Parametrised, equivalence partitioning, boundary values (limit + 1), negative, regression (bug 9) |
+| `test_plausible_boundary_values_are_accepted` (10 cases) | Values exactly at each limit and abnormal but real values are still saved | Boundary values (exact limit), guard against over-correction |
+
+Every case has a readable id (for example `sys-below-dia`), so a failure names the broken rule.
+Testing both sides of each limit shows the limit is exactly where the rule says; the accepted cases
+ensure validation never blocks real clinical data.
+
+### 5.4 Original end-to-end script (`tests/test_ehr.py`)
+
+Runs one complete flow: login required, registration, weak password rejected, login blocked until
+confirmed, confirmation, create / view / update / search patient, image upload and wrong file type,
+access control between two doctors, forgot password, SUS score calculation (scores 100 and 0 give mean 50),
+delete.
+
+## 6. Manual tests
+
+### 6.1 Real email delivery (SMTP)
+
+Gmail, `smtp.gmail.com`, port 587, STARTTLS, app password.
 
 | Test case | Input | Expected result | Result |
 |---|---|---|---|
-| Registration sends confirmation email | new doctor, `ehr.team.thd+doc4@gmail.com` | email received; link confirms the account; login works | Pass |
-| Reset email for a registered address | forgot password, same address | neutral message; reset email received; new password works | Pass |
+| Registration sends a confirmation email | new doctor, `ehr.team.thd+doc4@gmail.com` | email received; link confirms the account; login works | Pass |
+| Reset email for a registered address | forgot password, same address | neutral message; email received; new password works | Pass |
 | No email for an unknown address | forgot password, `nobody@example.com` | identical neutral message; no email sent | Pass |
 | Sent log | team account, Sent folder | only the two expected emails | Pass |
 
-### 5.2 Image bug reproduction (browser)
+### 6.2 Reproduction of bug 1 (browser and debug output)
 
-Performed before the fix to confirm the bug (section 6, bug 1):
-edit a patient with an image, choose a new image, enter systolic blood pressure 999, save.
-The form showed the error, but the patient's image was broken (404) afterwards.
-Debug output showed the old file being deleted before validation.
+Edit a patient with an image, choose a new image, enter systolic blood pressure 999, save.
+Observed: the form showed the error, but afterwards the patient's image returned 404. Debug output showed
+"saved new image", then "removed old image", then the validation error, which identified the root cause.
 
-## 6. Bugs found and fixed
+### 6.3 Reproduction of bug 8 (browser developer tools)
 
-| # | Bug | Found by | Test(s) | Pull request |
-|---|---|---|---|---|
-| 1 | A failed edit deleted the patient's existing image; "Remove image" with an invalid form also deleted it | code review, debugging | `test_A_*`, `test_B_*`, `test_C1_*`, `test_C2_*` | #1 |
-| 2 | A failed create left the uploaded image as an orphan file | probe test | `test_create_invalid_with_image_leaves_no_file` | #2 |
-| 3 | `dra` and `DrA` could register as two different doctors | security review | `test_register_username_different_case_rejected` | #3 |
-| 4 | Login compared usernames case-sensitively | follow-up to bug 3 | `test_login_username_any_case` | #4 |
-| 5 | Forgot password revealed whether an email is registered (user enumeration) | security review | `test_forgot_same_message_for_known_and_unknown_email` | #5 |
-| 6 | Demo mode showed confirmation and reset links to any browser | security review | `test_*_demo_link_*` | this branch |
+Browsers always send the image field, so this bug cannot be triggered through the normal form.
+It was reproduced by removing the field with the developer tools, as an attacker or a script could:
+
+1. Open the edit page of a patient that has an image and tick "Remove the current image".
+2. Open the developer tools (F12), go to the Console tab and remove the upload field with
+   `document.getElementById("image").remove()`. Check that the checkbox is still ticked:
+   `document.getElementById("rm").checked` must return `true`.
+3. Save the form.
+
+| Code | Result |
+|---|---|
+| Before the fix | Verified by the automated test: `AttributeError: 'NoneType' object has no attribute 'filename'` (500) |
+| After the fix | Verified manually: "Patient record updated."; the image is removed; server log shows 302 |
+
+### 6.4 Timing measurement (bug 7)
+
+Median of five login attempts with a wrong password: existing user 63.7 ms vs. unknown user 0.9 ms before the
+fix; 57.6 ms vs. 58.0 ms after the fix.
+
+### 6.5 Stored data types and plausibility (bug 9)
+
+SQLite does not enforce column types, so the stored data was checked directly.
+
+1. Type per column: `SELECT typeof(<column>) FROM patients` for every column. Result: numeric
+   columns contain only `real`, `integer` or `null`; text columns only `text`.
+2. Direct insert of wrong types into a test database (`'heavy'` as weight, `'high'` as systolic
+   blood pressure). Result: SQLite stored them, which confirmed that only the server-side
+   validation protects the data.
+3. Plausibility query for invalid dates, out-of-range vital signs and systolic below diastolic:
+
+   ```sql
+   SELECT id FROM patients
+   WHERE date(dob) IS NOT dob
+      OR weight_kg NOT BETWEEN 0.3 AND 500 OR height_cm NOT BETWEEN 20 AND 260
+      OR heart_rate NOT BETWEEN 20 AND 300 OR bp_sys < bp_dia;
+   ```
+
+   Result: no rows.
+
+### 6.6 Orphan image check (bug 10)
+
+A patient's image is deleted right after the database row (section 7, bug 10). If deleting the file
+fails (locked or missing file), the record is still deleted and the file stays as an orphan. This check
+lists files in `uploads/` that no patient row points to:
+
+```powershell
+python -c "import os, sqlite3; used={r[0] for r in sqlite3.connect('ehr.db').execute('SELECT image_file FROM patients WHERE image_file IS NOT NULL')}; print([f for f in os.listdir('uploads') if f not in used] or 'no orphans')"
+```
+
+Result before the demo: `no orphans` (run it and record the result). A production system would run this
+cleanup automatically, e.g. nightly.
+
+## 7. Bugs found and fixed
+
+| # | Bug | Root cause | Found by | Test(s) | Pull request |
+|---|---|---|---|---|---|
+| 1 | A failed edit deleted the patient's image; "Remove image" with an invalid form also deleted it | File deleted before the form was validated | Code review, debugging | `test_A_*`, `test_C1_*` | #1 |
+| 2 | A failed create left the upload as an orphan file | Same pattern as bug 1 in `patient_create` | Probe test | `test_create_invalid_with_image_leaves_no_file` | #2 |
+| 3 | `dra` and `DrA` could register as different doctors | Case-sensitive username comparison | Security review | `test_register_username_different_case_rejected` | #3 |
+| 4 | Login compared usernames case-sensitively | Same pattern as bug 3 in `login` | Pattern search after bug 3 | `test_login_username_any_case` | #4 |
+| 5 | Forgot password revealed registered emails | Different message for each branch | Security review | `test_forgot_same_message_for_known_and_unknown_email` | #5 |
+| 6 | Demo mode showed links to any browser | No check of the requesting computer | Security review | `test_*_demo_link_*` | #6 |
+| 7 | Login time revealed existing usernames | Short-circuit `or` skipped the hash check | Security review, measurement | `test_login_*_hash*`, `test_dummy_hash_*` | #10 |
+| 8 | Editing a patient without an image field crashed (500) | `.filename` called on `None` when the field is missing | Probe test, code review | `test_edit_without_image_field_does_not_crash` | #10 |
+| 9 | Implausible values were saved: systolic below diastolic, half a blood pressure reading, birth year 1850, `nan` as weight, unlimited text length; decimals in whole-number fields were silently cut (72.5 stored as 72) | Validation checked only type and range of single fields; `float("nan")` passes every comparison; `int()` truncates | Field-by-field review, direct SQL type check | `test_implausible_or_too_long_is_rejected`, `test_plausible_boundary_values_are_accepted` | #10 |
+| 10 | Deleting a patient removed the image before the database row; if the database delete failed, the record stayed without its image (permanent loss) | File deleted first, although only the database can roll back | Code review | `test_failed_delete_keeps_image` | #10 |
+
+Bugs 2 and 4 were found by searching for the same pattern as an earlier bug elsewhere in the code.
+This is a standard practice after any fix: a cause found once often exists in similar code.
+
+### 7.1 Bug report: bug 8 (crash when editing without an image field)
+
+| Field | Content |
+|---|---|
+| **Summary** | Editing a patient returns 500 Internal Server Error when the request contains no image field. |
+| **Component** | `patient_edit()` in `app.py` |
+| **Severity** | Low: no data is changed or disclosed. Only the logged-in doctor can trigger it for their own patient (login, owner check and CSRF token are required). |
+| **Steps to reproduce** | See section 6.3 (browser developer tools), or send a POST request to `/patients/<id>/edit` with `remove_image=1` and no `image` field. |
+| **Expected result** | The form is processed normally: the image is removed and the user is redirected. |
+| **Actual result** | `AttributeError: 'NoneType' object has no attribute 'filename'`; the server answers 500. |
+| **Root cause** | `request.files.get("image", None).filename` assumes the field always exists. `get()` returns `None` when it is missing, and `None` has no attribute `filename`. The condition was also duplicated and nested after an earlier edit. |
+| **Fix** | Read the file once (`new_file = request.files.get("image")`) and check `new_file and new_file.filename`; the `and` stops before `.filename` when there is no file. Duplicate condition removed. |
+| **Verification** | `test_edit_without_image_field_does_not_crash`: red before the fix (AttributeError), green after; full suite passes. Manual reproduction (6.3) shows 500 before and success after. |
+| **Why earlier tests missed it** | Every earlier test and manual test sent an image field, like a browser does. The `edit()` test helper adds an empty field on purpose, so the case without the field was never exercised. |
+| **Lesson** | The server must not rely on what a normal browser sends; any request can be modified. Tests should include requests that a browser would never send. |
+
+### 7.2 Suspicions checked and not confirmed
+
+| Suspicion | Result | Test |
+|---|---|---|
+| Login of an unconfirmed account reveals that the account exists | The hint appears only after a correct password; no change needed | `test_unconfirmed_account_wrong_password_gets_generic_message` |
 
 Details of the security fixes: [`SECURITY.md`](SECURITY.md).
 
-## 7. Coverage
+## 8. Coverage
 
-Statement coverage of `app.py`, measured with `coverage`:
+Statement coverage of `app.py`:
 
 | Stage | Coverage |
 |---|---|
@@ -176,5 +441,27 @@ Statement coverage of `app.py`, measured with `coverage`:
 | After CRUD edge-case tests | 91% |
 | After authentication tests | 92% |
 
-Intentionally not covered: sending through a real SMTP server (tested manually), `app.run()`,
-and two cleanup branches that cannot occur in practice (deleting a file that was saved a moment earlier).
+Intentionally not covered: sending through a real SMTP server (tested manually, section 6.1), `app.run()`,
+and two cleanup branches that cannot occur in practice. Response times are not measured in automated tests
+(section 2.8).
+
+## 9. Limitations
+
+- Tests run against SQLite and the Flask test client, not a production server or a real browser engine.
+- No automated browser tests (e.g. Selenium or Playwright); the user interface is tested manually.
+- No load or performance tests.
+- Rate limiting is not implemented, so it is not tested.
+- Most tests send requests the way a browser does; unusual requests (missing fields, modified forms)
+  are covered only where a bug was found (bug 8).
+- Real email delivery is tested manually only.
+- Patient data: abnormal values are not yet highlighted (soft warning); the database has no `CHECK`
+  constraints; the form has no `min` / `max` / `maxlength`; only the first invalid vital sign is reported;
+  an unknown billing status is replaced silently; image content is not checked, only the file extension.
+
+## 10. References
+
+- EU GDPR (Regulation 2016/679), Articles 9 and 32: https://gdpr-info.eu/
+- IEC 62304, Medical device software - Software life cycle processes
+- OWASP Web Security Testing Guide: https://owasp.org/www-project-web-security-testing-guide/
+- pytest documentation, monkeypatch: https://docs.pytest.org/en/stable/how-to/monkeypatch.html
+- coverage.py: https://coverage.readthedocs.io/

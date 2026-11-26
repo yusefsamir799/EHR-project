@@ -2,6 +2,10 @@
 Tests for login, registration and password reset.
 Run:  python -m pytest tests/test_auth.py -v
 """
+import sqlite3
+
+from werkzeug.security import generate_password_hash
+
 from test_crud import app, CSRF, make_doctor, anon_client, rows   # reuse helpers from test_crud.py
 import app as ehr
 
@@ -69,4 +73,39 @@ def test_register_demo_link_hidden_for_remote_request(app):
                               "email": "drb@test.de", "password": pw, "password2": pw},
                               environ_base=REMOTE, follow_redirects=True)
     assert b"/confirm/" not in r.data                     # no confirmation link on screen
-    
+
+
+#------------------------------------------------------------------ TEST Time-consuming password hash check is always done, even for unknown users
+def count_hash_checks(monkeypatch):
+    """Replace check_password_hash with a wrapper that records every call."""
+    calls = []
+    real = ehr.check_password_hash
+    monkeypatch.setattr(ehr, "check_password_hash", lambda h, p: calls.append(h) or real(h, p))
+    return calls
+
+
+def test_login_unknown_user_still_checks_a_password_hash(app, monkeypatch):
+    calls = count_hash_checks(monkeypatch)
+    anon_client(app).post("/login", data={"_csrf": CSRF, "username": "nobody", "password": "x"})
+    assert len(calls) == 1                     # the slow check ran, even though the user doesn't exist
+
+
+def test_login_existing_user_checks_password_hash_once(app, monkeypatch):
+    make_doctor(app, "dra")
+    calls = count_hash_checks(monkeypatch)
+    anon_client(app).post("/login", data={"_csrf": CSRF, "username": "dra", "password": "wrong"})
+    assert len(calls) == 1                     # exactly once, not twice
+
+
+def test_dummy_hash_uses_same_method_as_real_hashes():
+    assert ehr.DUMMY_HASH.split("$")[0] == generate_password_hash("x").split("$")[0]    
+#------------------------------------------------------------------ TEST UNCONFIRMED ACCOUNT
+def test_unconfirmed_account_wrong_password_gets_generic_message(app):
+    con = sqlite3.connect(app.config["DATABASE"])                       # make an UNconfirmed doctor
+    con.execute("INSERT INTO doctors(username,email,full_name,password_hash,confirmed,created_at) "
+                "VALUES('drnew','drnew@test.de','Dr New',?,0,'2026-01-01')", (generate_password_hash("x"),))
+    con.commit()
+    con.close()
+    r = anon_client(app).post("/login", data={"_csrf": CSRF, "username": "drnew", "password": "wrong"})
+    assert b"Wrong username or password" in r.data                       # same as for an unknown user
+    assert b"confirm your email" not in r.data                           # does not reveal the account    
