@@ -2,7 +2,7 @@ import os, re, io, sys, tempfile
 os.environ["EHR_DB"] = tempfile.mktemp(suffix=".db")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import app as A
-A.app.config["TESTING"] = True
+A.app.config.update(TESTING=True, SMTP_HOST="")  # demo mode: never send real email
 def client(): return A.app.test_client()
 def tok(c, path="/login"):
     h = c.get(path).get_data(as_text=True)

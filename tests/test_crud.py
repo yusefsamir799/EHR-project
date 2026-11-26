@@ -44,7 +44,8 @@ def app(tmp_path):
     """Fresh database + upload folder for every single test."""
     ehr.app.config.update(TESTING=True,
                           DATABASE=str(tmp_path / "test.db"),
-                          UPLOAD_DIR=str(tmp_path / "uploads"))
+                          UPLOAD_DIR=str(tmp_path / "uploads"),
+                          SMTP_HOST="")  # demo mode: tests never send real email
     os.makedirs(ehr.app.config["UPLOAD_DIR"])
     ehr.init_db()
     yield ehr.app
