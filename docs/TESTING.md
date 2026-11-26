@@ -106,6 +106,7 @@ runs in a few seconds, so it can be run before every commit.
 | **Stub** | Replace a dependency with a fixed answer | `send_mail` replaced by a function that returns `True`, to simulate a working email server without network or account |
 | **Spy** | Wrap the real function and record its calls | `check_password_hash` wrapped to count calls in the timing tests |
 | **Environment simulation** | Change request properties | `environ_base={"REMOTE_ADDR": "203.0.113.5"}` simulates a browser on another computer |
+| **Fault injection** | Make a component fail on purpose | A trigger in the test database aborts every delete, to check that a failed delete keeps the record and its image (bug 10) |
 
 **Why:** tests stay fast, deterministic and independent of external systems. Behaviour that cannot be tested
 reliably this way (real email delivery) is tested manually.
@@ -238,6 +239,7 @@ Each table lists the idea of the test and the technique it uses (section 2).
 | `test_delete_needs_post` | A GET request, e.g. a link, cannot delete (405) | Security |
 | `test_other_doctor_cannot_delete` | Another doctor gets 404 and nothing is deleted | Security (access control) |
 | `test_delete_patient_when_image_file_missing` | No crash if the image file is already missing | Robustness |
+| `test_failed_delete_keeps_image` | If the database delete fails, the record and its image both stay. A trigger in the test database makes the delete fail for real | Fault injection, regression (bug 10) |
 
 **Unit tests**
 
@@ -374,6 +376,19 @@ SQLite does not enforce column types, so the stored data was checked directly.
 
    Result: no rows.
 
+### 6.6 Orphan image check (bug 10)
+
+A patient's image is deleted right after the database row (section 7, bug 10). If deleting the file
+fails (locked or missing file), the record is still deleted and the file stays as an orphan. This check
+lists files in `uploads/` that no patient row points to:
+
+```powershell
+python -c "import os, sqlite3; used={r[0] for r in sqlite3.connect('ehr.db').execute('SELECT image_file FROM patients WHERE image_file IS NOT NULL')}; print([f for f in os.listdir('uploads') if f not in used] or 'no orphans')"
+```
+
+Result before the demo: `no orphans` (run it and record the result). A production system would run this
+cleanup automatically, e.g. nightly.
+
 ## 7. Bugs found and fixed
 
 | # | Bug | Root cause | Found by | Test(s) | Pull request |
@@ -387,6 +402,7 @@ SQLite does not enforce column types, so the stored data was checked directly.
 | 7 | Login time revealed existing usernames | Short-circuit `or` skipped the hash check | Security review, measurement | `test_login_*_hash*`, `test_dummy_hash_*` | #7 |
 | 8 | Editing a patient without an image field crashed (500) | `.filename` called on `None` when the field is missing | Probe test, code review | `test_edit_without_image_field_does_not_crash` | #9 |
 | 9 | Implausible values were saved: systolic below diastolic, half a blood pressure reading, birth year 1850, `nan` as weight, unlimited text length; decimals in whole-number fields were silently cut (72.5 stored as 72) | Validation checked only type and range of single fields; `float("nan")` passes every comparison; `int()` truncates | Field-by-field review, direct SQL type check | `test_implausible_or_too_long_is_rejected`, `test_plausible_boundary_values_are_accepted` | #10 |
+| 10 | Deleting a patient removed the image before the database row; if the database delete failed, the record stayed without its image (permanent loss) | File deleted first, although only the database can roll back | Code review | `test_failed_delete_keeps_image` | #12 |
 
 Bugs 2 and 4 were found by searching for the same pattern as an earlier bug elsewhere in the code.
 This is a standard practice after any fix: a cause found once often exists in similar code.
