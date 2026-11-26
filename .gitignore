@@ -7,3 +7,4 @@ ehr.db
 .coverage
 htmlcov/
 .DS_Store
+.vscode/
