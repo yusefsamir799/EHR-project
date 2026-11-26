@@ -524,10 +524,10 @@ def patient_create():
     if request.method == "POST":
         d, errors = parse_patient_form()
         if errors:
-            if d["image_file"]:                                                         # new
-                try: os.remove(os.path.join(app.config["UPLOAD_DIR"], d["image_file"]))    # new
-                except OSError: pass                                                    # new
-            d["image_file"] = None                                                      # new
+            if d["image_file"]:                                                         
+                try: os.remove(os.path.join(app.config["UPLOAD_DIR"], d["image_file"]))    
+                except OSError: pass                                                    
+            d["image_file"] = None                                                     
             for e in errors: flash(e, "danger")
             return render_template("patient_form.html", p=d, mode="new", A=ALLERGY_OPTS, I=IMMUNIZATION_OPTS, G=GENDERS)
         db().execute(f"INSERT INTO patients(doctor_id,{','.join(COLS)},created_at,updated_at) VALUES(?,{','.join('?'*len(COLS))},?,?)",
@@ -553,19 +553,19 @@ def patient_edit(pid):
                   
             d["image_file"] = None
         if errors:
-            if d["image_file"] and d["image_file"] != old["image_file"]:          # new
-                try: os.remove(os.path.join(app.config["UPLOAD_DIR"], d["image_file"]))  # new
-                except OSError: pass                                              # new
-            d["image_file"] = old["image_file"]                                   # new
+            if d["image_file"] and d["image_file"] != old["image_file"]:          
+                try: os.remove(os.path.join(app.config["UPLOAD_DIR"], d["image_file"]))  
+                except OSError: pass                                             
+            d["image_file"] = old["image_file"]                                  
             for e in errors: flash(e, "danger")
             d["id"] = pid
             return render_template("patient_form.html", p=d, mode="edit", A=ALLERGY_OPTS, I=IMMUNIZATION_OPTS, G=GENDERS)
         db().execute(f"UPDATE patients SET {','.join(c+'=?' for c in COLS)}, updated_at=? WHERE id=? AND doctor_id=?",
                      [d.get(c) for c in COLS] + [now(), pid, g.doctor["id"]])
         db().commit()
-        if old["image_file"] and d["image_file"] != old["image_file"]:      # new line
-            try: os.remove(os.path.join(app.config["UPLOAD_DIR"], old["image_file"]))  # new line
-            except OSError: pass                                            # new line
+        if old["image_file"] and d["image_file"] != old["image_file"]:    
+            try: os.remove(os.path.join(app.config["UPLOAD_DIR"], old["image_file"]))  
+            except OSError: pass                                           
         flash("Patient record updated.", "success")
         return redirect(url_for("patient_view", pid=pid))
     return render_template("patient_form.html", p=dict(old), mode="edit", A=ALLERGY_OPTS, I=IMMUNIZATION_OPTS, G=GENDERS)
