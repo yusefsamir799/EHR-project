@@ -4,7 +4,7 @@
 {% set sel_a = (p.get('allergies') or '').split(',') %}{% set sel_i = (p.get('immunizations') or '').split(',') %}
 <div class="container py-4" style="max-width:900px">
   <h1 class="mb-3">{{ 'New patient record' if mode=='new' else 'Edit patient record' }}</h1>
-  <form method="post" enctype="multipart/form-data" class="panel" novalidate>
+  <form method="post" enctype="multipart/form-data" class="panel" novalidate data-validate>
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
 
     <h2 class="section-title mt-0">Demographics</h2>
