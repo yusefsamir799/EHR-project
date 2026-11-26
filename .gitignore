@@ -8,3 +8,4 @@ ehr.db
 htmlcov/
 .DS_Store
 mail-settings.ps1
+.vscode/
