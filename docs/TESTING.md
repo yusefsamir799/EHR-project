@@ -257,7 +257,53 @@ Each table lists the idea of the test and the technique it uses (section 2).
 | `test_login_existing_user_checks_password_hash_once` | The check runs exactly once for an existing user, not twice | Guard against over-correction |
 | `test_dummy_hash_uses_same_method_as_real_hashes` | The dummy hash uses the same algorithm and cost as real hashes | Security |
 
-### 5.3 Original end-to-end script (`tests/test_ehr.py`)
+### 5.3 Patient data validation (`tests/test_validation.py`)
+
+**Why.** Clinical decisions are made from the record, so a wrong value is worse than a missing one.
+Validation must reject values that are impossible (typos, swapped fields, nonsense) but accept values
+that are abnormal yet real. A blood pressure of 230/130 is a hypertensive emergency, not an error;
+if the form refused it, the doctor could only save nothing or a false value. Clinical systems
+therefore separate hard limits (value cannot exist: not saved, error shown) from soft warnings
+(value is critical: saved and highlighted; planned, see section 9).
+
+**Where.** SQLite does not enforce column types (it stored `'heavy'` as a weight in a direct insert,
+see 6.5), and `?` placeholders only prevent SQL injection, not wrong values. The server-side checks in
+`parse_patient_form()` and `num()` are therefore the authoritative validation; the browser form only
+helps honest users and can be bypassed.
+
+**Rules.**
+
+| Field | Rule | Rejected | Accepted |
+|---|---|---|---|
+| First / last name | Required, max. 100 characters | empty, 101 characters | 100 characters |
+| Date of birth | `YYYY-MM-DD`, from 1900-01-01 up to today | `05.05.1990`, `2900-01-01`, `1850-01-01` | `1900-01-01` |
+| Gender | One of the radio options | `Robot` | `Female` |
+| Phone | Optional, max. 30, only digits, spaces and `+ ( ) / -` | `call me maybe` | `+49 (991) 3615-0` |
+| Insurance number | Optional, max. 30 (no KVNR pattern: patients may be insured abroad) | 31 characters | `A123456780` |
+| Weight / height | Decimal, 0.3–500 kg / 20–260 cm, comma allowed | `abc`, `nan`, `inf`, `900` | `72,5` |
+| Systolic / diastolic BP | Whole numbers, 40–300 / 20–200 | `120.9`, `999` | `230` / `130` |
+| Blood pressure pair | Both values or neither; systolic higher than diastolic | `100/120`, `120/120`, one value only | `230/130`, both empty |
+| Heart rate | Whole number, 20–300 | `72.5`, `10` | `72` |
+| Medical history, medications, lab results, billing info | Max. 2000 characters | 2001 | 2000 |
+| Image caption | Max. 200 characters | 201 | 200 |
+
+Ranges are hard limits for physically impossible values, deliberately wider than normal values.
+Two technical gaps were closed: `float("nan")` passed every range check because all comparisons with
+`nan` are false (now rejected with `math.isfinite()`), and `int(float("72.5"))` silently stored 72
+(decimals in whole-number fields are now rejected).
+
+**Tests.** Written test-first: 18 cases failed against the old code, all pass after the fix.
+
+| Test | Idea | Technique |
+|---|---|---|
+| `test_implausible_or_too_long_is_rejected` (19 cases) | Every rejected example above stores nothing | Parametrised, equivalence partitioning, boundary values (limit + 1), negative, regression (bug 9) |
+| `test_plausible_boundary_values_are_accepted` (10 cases) | Values exactly at each limit and abnormal but real values are still saved | Boundary values (exact limit), guard against over-correction |
+
+Every case has a readable id (for example `sys-below-dia`), so a failure names the broken rule.
+Testing both sides of each limit shows the limit is exactly where the rule says; the accepted cases
+ensure validation never blocks real clinical data.
+
+### 5.4 Original end-to-end script (`tests/test_ehr.py`)
 
 Runs one complete flow: login required, registration, weak password rejected, login blocked until
 confirmed, confirmation, create / view / update / search patient, image upload and wrong file type,
@@ -289,19 +335,40 @@ Browsers always send the image field, so this bug cannot be triggered through th
 It was reproduced by removing the field with the developer tools, as an attacker or a script could:
 
 1. Open the edit page of a patient that has an image and tick "Remove the current image".
-2. Open the developer tools (F12), select the image upload field and delete the element
-   `<input type="file" name="image">`.
+2. Open the developer tools (F12), go to the Console tab and remove the upload field with
+   `document.getElementById("image").remove()`. Check that the checkbox is still ticked:
+   `document.getElementById("rm").checked` must return `true`.
 3. Save the form.
 
 | Code | Result |
 |---|---|
-| Before the fix | 500 Internal Server Error; console: `AttributeError: 'NoneType' object has no attribute 'filename'` |
-| After the fix | "Patient record updated."; the image is removed |
+| Before the fix | Verified by the automated test: `AttributeError: 'NoneType' object has no attribute 'filename'` (500) |
+| After the fix | Verified manually: "Patient record updated."; the image is removed; server log shows 302 |
 
 ### 6.4 Timing measurement (bug 7)
 
 Median of five login attempts with a wrong password: existing user 63.7 ms vs. unknown user 0.9 ms before the
 fix; 57.6 ms vs. 58.0 ms after the fix.
+
+### 6.5 Stored data types and plausibility (bug 9)
+
+SQLite does not enforce column types, so the stored data was checked directly.
+
+1. Type per column: `SELECT typeof(<column>) FROM patients` for every column. Result: numeric
+   columns contain only `real`, `integer` or `null`; text columns only `text`.
+2. Direct insert of wrong types into a test database (`'heavy'` as weight, `'high'` as systolic
+   blood pressure). Result: SQLite stored them, which confirmed that only the server-side
+   validation protects the data.
+3. Plausibility query for invalid dates, out-of-range vital signs and systolic below diastolic:
+
+   ```sql
+   SELECT id FROM patients
+   WHERE date(dob) IS NOT dob
+      OR weight_kg NOT BETWEEN 0.3 AND 500 OR height_cm NOT BETWEEN 20 AND 260
+      OR heart_rate NOT BETWEEN 20 AND 300 OR bp_sys < bp_dia;
+   ```
+
+   Result: no rows.
 
 ## 7. Bugs found and fixed
 
@@ -314,7 +381,8 @@ fix; 57.6 ms vs. 58.0 ms after the fix.
 | 5 | Forgot password revealed registered emails | Different message for each branch | Security review | `test_forgot_same_message_for_known_and_unknown_email` | #5 |
 | 6 | Demo mode showed links to any browser | No check of the requesting computer | Security review | `test_*_demo_link_*` | #6 |
 | 7 | Login time revealed existing usernames | Short-circuit `or` skipped the hash check | Security review, measurement | `test_login_*_hash*`, `test_dummy_hash_*` | #7 |
-| 8 | Editing a patient without an image field crashed (500) | `.filename` called on `None` when the field is missing | Probe test, code review | `test_edit_without_image_field_does_not_crash` | #8 |
+| 8 | Editing a patient without an image field crashed (500) | `.filename` called on `None` when the field is missing | Probe test, code review | `test_edit_without_image_field_does_not_crash` | #9 |
+| 9 | Implausible values were saved: systolic below diastolic, half a blood pressure reading, birth year 1850, `nan` as weight, unlimited text length; decimals in whole-number fields were silently cut (72.5 stored as 72) | Validation checked only type and range of single fields; `float("nan")` passes every comparison; `int()` truncates | Field-by-field review, direct SQL type check | `test_implausible_or_too_long_is_rejected`, `test_plausible_boundary_values_are_accepted` | #10 |
 
 Bugs 2 and 4 were found by searching for the same pattern as an earlier bug elsewhere in the code.
 This is a standard practice after any fix: a cause found once often exists in similar code.
@@ -366,6 +434,11 @@ and two cleanup branches that cannot occur in practice. Response times are not m
 - Most tests send requests the way a browser does; unusual requests (missing fields, modified forms)
   are covered only where a bug was found (bug 8).
 - Real email delivery is tested manually only.
+- Patient data: abnormal values are not yet highlighted (soft warning); the database has no `CHECK`
+  constraints; the form has no `min` / `max` / `maxlength`; only the first invalid vital sign is reported;
+  an unknown billing status is replaced silently; image content is not checked, only the file extension.
+- `tests/test_ehr.py` expects demo mode. If the mail settings are loaded in the terminal, it sends real email and fails;
+  run the tests in a terminal without `SMTP_HOST` (`Remove-Item Env:SMTP_HOST`).
 
 ## 10. References
 

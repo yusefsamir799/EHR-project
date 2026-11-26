@@ -15,6 +15,78 @@ python app.py                        # open http://127.0.0.1:5000
 
 Bootstrap, Bootstrap Icons and flatpickr are stored in `static/vendor/`, so the app works offline.
 
+## Starting, stopping and restarting
+
+Use one terminal for the running app and a second terminal for `git`, `pytest` and other commands.
+
+| Action | Command (in the project folder, venv active) |
+|---|---|
+| Start in demo mode | `python app.py` |
+| Start with real email | `. .\mail-settings.ps1` then `python app.py` (same terminal) |
+| Stop | `Ctrl + C` in the app's terminal |
+| Restart | `Ctrl + C`, then start again |
+
+Open http://127.0.0.1:5000 once the terminal shows `Running on http://127.0.0.1:5000`.
+
+**When a restart is needed:**
+
+| Change | Restart needed? |
+|---|---|
+| `app.py` changed | Yes (automatic only with `debug=True`) |
+| New email settings in `mail-settings.ps1` | Yes; the app reads them only at start |
+| `ehr.db` renamed or replaced | Yes; the running app keeps the old file open |
+| Data added with `seed_demo.py` | No; the database is read on every page load |
+| A template (`templates/*.html`) changed | Usually no; reload the page |
+
+If the browser shows "connection refused", the app is not running: start it again.
+
+## Demo data
+
+`seed_demo.py` creates a confirmed demo doctor with three fictional patients, so the application can be
+tried without entering data first. All data is invented.
+
+```powershell
+python seed_demo.py
+python app.py
+```
+
+Log in with **username** `dr.demo` and **password** `Demo-Pass-2026!`.
+
+| Patient | Born | Content |
+|---|---|---|
+| Anna Schneider | 1984 | type 2 diabetes, metformin, penicillin allergy, lab result |
+| Markus Huber | 1957 | hypertension, two medications, NSAID and latex allergies |
+| Leila Hassan | 2001 | allergic rhinitis, pollen allergy |
+
+Notes:
+
+- The demo doctor is already confirmed and works in demo mode and in real email mode.
+  Its email address `demo@example.com` does not exist, so "Forgot password" for this account only works
+  in demo mode.
+- The demo patients have no radiology image; add one via **Edit** to try the image functions.
+- The script only adds data if `dr.demo` does not exist yet. To start again with fresh demo data,
+  rename the database and run the script again (the app creates a new, empty `ehr.db` automatically):
+  ```powershell
+  Rename-Item ehr.db ehr-old.db
+  python seed_demo.py
+  ```
+- Each doctor sees only their own patients. Register a second doctor to see that the demo patients
+  are not visible to other accounts.
+
+### Demo data troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| "My patients" shows 0 records | Another doctor is signed in; each doctor sees only their own patients | Sign out and sign in as `dr.demo` |
+| Sign-in as `dr.demo` fails | The password was changed, e.g. while testing "Forgot password" | Start with fresh demo data (see above) |
+| `seed_demo.py` prints the login but nothing changes | `dr.demo` already exists, so the script adds nothing | Check the data, or start with fresh demo data |
+
+Check what the database contains (PowerShell):
+
+```powershell
+python -c "import sqlite3; c=sqlite3.connect('ehr.db'); d=c.execute('SELECT id FROM doctors WHERE username=?', ('dr.demo',)).fetchone(); print('dr.demo exists:', d is not None); print('patients of dr.demo:', c.execute('SELECT COUNT(*) FROM patients WHERE doctor_id=?', d).fetchone()[0] if d else '-')"
+```
+
 ## Tests
 
 ```bash
@@ -28,9 +100,13 @@ python -m coverage report -m --include=app.py
 |---|---|
 | `tests/test_crud.py` | Patient create / read / update / delete, validation, image handling, access control, CSRF |
 | `tests/test_auth.py` | Login, registration, forgot password |
+| `tests/test_validation.py` | Plausibility and length limits of patient data |
 | `tests/test_ehr.py` | Original end-to-end flow |
 
 Full description of every test, the manual tests and the bugs they found: [`docs/TESTING.md`](docs/TESTING.md).
+
+Run the tests in a terminal without the mail settings loaded (`Remove-Item Env:SMTP_HOST`);
+`tests/test_ehr.py` expects demo mode.
 
 ## Email
 
@@ -137,6 +213,8 @@ Details, including the vulnerabilities found, their fixes and how they were test
 - CSRF token on every POST; logout and delete only via POST.
 - Owner check on every patient record and image (`own_patient_or_404()`).
 - Parameterised SQL everywhere.
+- Patient data is validated on the server: type, range, length and plausibility of every field
+  (e.g. systolic blood pressure must be higher than diastolic). Rules: [`docs/TESTING.md`](docs/TESTING.md), section 5.3.
 - Uploads: file type whitelist, random file names, 5 MB limit. A rejected create or edit never deletes the existing image and leaves no orphan files.
 - Session cookies are HttpOnly and SameSite=Lax.
 - Confirmation and reset tokens expire and are single-use.
