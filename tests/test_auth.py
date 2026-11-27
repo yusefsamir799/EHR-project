@@ -109,3 +109,23 @@ def test_unconfirmed_account_wrong_password_gets_generic_message(app):
     r = anon_client(app).post("/login", data={"_csrf": CSRF, "username": "drnew", "password": "wrong"})
     assert b"Wrong username or password" in r.data                       # same as for an unknown user
     assert b"confirm your email" not in r.data                           # does not reveal the account    
+ #------------------------------------------------------------------ RATE LIMITING & TIMING
+def test_rate_limiting_login(app):
+    c = anon_client(app)
+    # Try to log in 5 times (this is allowed)
+    for _ in range(5):
+        c.post("/login", data={"_csrf": CSRF, "username": "hacker", "password": "wrong"})
+    
+    # The 6th time should be blocked with a 429 Too Many Requests error
+    r = c.post("/login", data={"_csrf": CSRF, "username": "hacker", "password": "wrong"})
+    assert r.status_code == 429
+    assert b"Too many attempts" in r.data
+
+def test_rate_limiting_forgot(app):
+    c = anon_client(app)
+    for _ in range(5):
+        c.post("/forgot", data={"_csrf": CSRF, "email": "hacker@test.de"})
+        
+    r = c.post("/forgot", data={"_csrf": CSRF, "email": "hacker@test.de"})
+    assert r.status_code == 429
+    assert b"Too many attempts" in r.data   
