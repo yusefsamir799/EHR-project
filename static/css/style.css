@@ -58,3 +58,9 @@ h1{font-size:2.1rem;font-weight:700} h2{font-size:1.55rem} h3{font-size:1.2rem}
 .rules li{color:var(--muted);list-style:none} .rules li.ok{color:#2d6a3a} .rules li.ok::before{content:"\2713 "} .rules li:not(.ok)::before{content:"\2022 "}
 .sus-row{padding:1rem 0;border-bottom:1px solid var(--rule)}
 .footer{border-top:1px solid var(--rule);color:var(--muted);font-size:.9rem;margin-top:4rem;padding:1.5rem 0}
+
+/* patient chart cards (two per row) */
+.rec-card{border:1px solid var(--rule);border-radius:8px;padding:1rem 1.1rem;background:var(--panel)}
+.rec-card.empty{border-style:dashed;background:#fafbfc;color:var(--muted)}
+.rec-title{font-family:inherit;letter-spacing:0;font-size:1rem;font-weight:600;margin:0 0 .6rem;display:flex;align-items:center;gap:.5rem}
+.rec-title .bi{color:var(--teal)} .rec-card.empty .rec-title .bi{color:#8a949d}

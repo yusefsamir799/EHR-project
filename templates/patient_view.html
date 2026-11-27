@@ -18,14 +18,22 @@
       <div class="col-6 col-md-3 vital"><div class="n">{{ bmi(p) or '–' }}</div><div class="l">BMI</div></div>
       <div class="col-6 col-md-3 vital"><div class="n">{% if p['bp_sys'] and p['bp_dia'] %}{{ p['bp_sys'] }}/{{ p['bp_dia'] }}{% else %}–{% endif %}</div><div class="l">Blood pressure (mmHg){% if p['heart_rate'] %} · HR {{ p['heart_rate'] }}{% endif %}</div></div>
     </div>
-    <h2 class="section-title mt-0">Medical history</h2><div class="pre">{{ p['medical_history'] or 'Nothing recorded.' }}</div>
-    <h2 class="section-title">Current medication</h2><div class="pre">{{ p['medications'] or 'Nothing recorded.' }}</div>
-    <h2 class="section-title">Immunization status</h2>
-    <div>{% for i in p['immunizations']|split %}<span class="chip">{{ i }}</span>{% else %}<span class="text-secondary">Nothing recorded.</span>{% endfor %}</div>
-    <h2 class="section-title">Laboratory results</h2><div class="pre">{{ p['lab_results'] or 'Nothing recorded.' }}</div>
-    <h2 class="section-title">Radiology</h2>
-    {% if p['image_file'] %}<figure class="mb-0"><img class="xray" src="{{ url_for('patient_image', pid=p['id']) }}" alt="{{ p['image_caption'] or 'Radiology image' }}"><figcaption class="small text-secondary mt-1">{{ p['image_caption'] }}</figcaption></figure>{% else %}<span class="text-secondary">No image uploaded.</span>{% endif %}
-    <h2 class="section-title">Billing</h2><div class="pre">{{ p['billing_info'] or 'Nothing recorded.' }}</div><div class="mt-2"><span class="chip">{{ p['billing_status'] }}</span></div>
+    <div class="row g-3">
+      <div class="col-12 col-sm-6"><section class="rec-card h-100">
+        <h2 class="rec-title"><i class="bi bi-journal-text" aria-hidden="true"></i> Medical history</h2><div class="pre">{{ p['medical_history'] or 'Nothing recorded.' }}</div></section></div>
+      <div class="col-12 col-sm-6"><section class="rec-card h-100">
+        <h2 class="rec-title"><i class="bi bi-capsule" aria-hidden="true"></i> Current medication</h2><div class="pre">{{ p['medications'] or 'Nothing recorded.' }}</div></section></div>
+      <div class="col-12 col-sm-6"><section class="rec-card h-100">
+        <h2 class="rec-title"><i class="bi bi-shield-plus" aria-hidden="true"></i> Immunization status</h2>
+        <div>{% for i in p['immunizations']|split %}<span class="chip">{{ i }}</span>{% else %}<span class="text-secondary">Nothing recorded.</span>{% endfor %}</div></section></div>
+      <div class="col-12 col-sm-6"><section class="rec-card h-100">
+        <h2 class="rec-title"><i class="bi bi-receipt" aria-hidden="true"></i> Billing</h2><div class="pre">{{ p['billing_info'] or 'Nothing recorded.' }}</div><div class="mt-2"><span class="chip">{{ p['billing_status'] }}</span></div></section></div>
+      <div class="col-12 col-sm-6"><section class="rec-card h-100{{ '' if p['lab_results'] else ' empty' }}">
+        <h2 class="rec-title"><i class="bi bi-eyedropper" aria-hidden="true"></i> Laboratory results</h2><div class="pre">{{ p['lab_results'] or 'Nothing recorded.' }}</div></section></div>
+      <div class="{{ 'col-12' if p['image_file'] else 'col-12 col-sm-6' }}"><section class="rec-card h-100{{ '' if p['image_file'] else ' empty' }}">
+        <h2 class="rec-title"><i class="bi bi-radioactive" aria-hidden="true"></i> Radiology</h2>
+        {% if p['image_file'] %}<figure class="mb-0"><img class="xray" src="{{ url_for('patient_image', pid=p['id']) }}" alt="{{ p['image_caption'] or 'Radiology image' }}"><figcaption class="small text-secondary mt-1">{{ p['image_caption'] }}</figcaption></figure>{% else %}<span class="text-secondary">No image uploaded.</span>{% endif %}</section></div>
+    </div>
     <div class="small text-secondary mt-4">Created {{ p['created_at'] }} UTC · last updated {{ p['updated_at'] }} UTC</div>
   </div>
 </div>
