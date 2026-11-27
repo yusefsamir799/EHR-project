@@ -298,15 +298,7 @@ def register():
             for k in ("full_name", "username", "email", "specialty")
         }
         pw, pw2 = request.form.get("password", ""), request.form.get("password2", "")
-        errors ,errs = [],{} # errs: per-field messages shown under the field    
-        if not f["full_name"]: errors.append("Full name is required.")
-        if not re.fullmatch(r"[A-Za-z0-9_.-]{3,30}", f["username"]): errors.append("Username: 3-30 letters, digits, . _ -")
-        # if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", f["email"]): errors.append("Enter a valid email address.")
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", f["email"]):
-            errors.append("Enter a valid email address.")
-            errs["email"] = "Enter a valid email address, like name@example.com."
-        # -----------------------------------------------------------------------
-        errors = []
+        errors, errs = [], {}  # errs: per-field messages shown under the field
         if not f["full_name"]:
             errors.append("Full name is required.")
         if not re.fullmatch(r"[A-Za-z0-9_.-]{3,30}", f["username"]):
@@ -314,7 +306,6 @@ def register():
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", f["email"]):
             errors.append("Enter a valid email address.")
             errs["email"] = "Enter a valid email address, like name@example.com."
-        # -----------------------------------------------------------------------
         prob = password_problems(pw)
         if prob:
             errors.append("Password needs " + ", ".join(prob) + ".")
@@ -331,11 +322,9 @@ def register():
             ):
                 errors.append("Username or email is already registered.")
         if errors:
-            for e in errors: flash(e, "danger")
-            return render_template("register.html", f=f, suggestion=suggestion, errs=errs)
             for e in errors:
                 flash(e, "danger")
-            return render_template("register.html", f=f, suggestion=suggestion)
+            return render_template("register.html", f=f, suggestion=suggestion, errs=errs)
         cur = db().execute(
             "INSERT INTO doctors(username,email,full_name,specialty,password_hash,created_at) VALUES(?,?,?,?,?,?)",
             (
@@ -392,10 +381,8 @@ def login():
         # does not reveal whether an account exists. Unknown users are checked against DUMMY_HASH.
         password_ok = check_password_hash(d["password_hash"] if d else DUMMY_HASH, pw)
         if not d or not password_ok:
-            flash("Wrong username or password.", "Danger")
-            flash("Wrong username or password.", "Danger")
+            flash("Wrong username or password.", "danger")
         elif not d["confirmed"]:
-            flash("Please confirm your email address first (check your inbox).", "Warning")
             flash(
                 "Please confirm your email address first (check your inbox).", "warning"
             )
