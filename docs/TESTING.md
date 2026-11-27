@@ -410,7 +410,6 @@ cleanup automatically, e.g. nightly.
 | 9 | Implausible values were saved: systolic below diastolic, half a blood pressure reading, birth year 1850, `nan` as weight, unlimited text length; decimals in whole-number fields were silently cut (72.5 stored as 72) | Validation checked only type and range of single fields; `float("nan")` passes every comparison; `int()` truncates | Field-by-field review, direct SQL type check | `test_implausible_or_too_long_is_rejected`, `test_plausible_boundary_values_are_accepted` | #10 |
 | 10 | Deleting a patient removed the image before the database row; if the database delete failed, the record stayed without its image (permanent loss) | File deleted first, although only the database can roll back | Code review | `test_failed_delete_keeps_image` | #10 |
 | 11 | An unknown billing status (only possible with a manipulated form) was silently replaced by `open` and saved, instead of being rejected | The check corrected the value instead of reporting an error | Field-by-field review | `billing-unknown`, `billing-paid`, `billing-empty` | #11 |
-| 12 | With several wrong vital signs, only the first was reported, without naming the field, and the vital signs typed after it disappeared from the form | One `try` block around all five vital signs: the first error skipped the rest | Code review | `test_all_invalid_vital_signs_are_reported`, `test_typed_vital_signs_are_kept_after_an_error` | #11 |
 
 Bugs 2 and 4 were found by searching for the same pattern as an earlier bug elsewhere in the code.
 This is a standard practice after any fix: a cause found once often exists in similar code.
@@ -463,8 +462,8 @@ and two cleanup branches that cannot occur in practice. Response times are not m
   are covered only where a bug was found (bug 8).
 - Real email delivery is tested manually only.
 - Patient data: abnormal values are not yet highlighted (soft warning); the database has no `CHECK`
-  constraints; the form has no `min` / `max` / `maxlength`;
-  image content is not checked, only the file extension.
+  constraints; the form has no `min` / `max` / `maxlength`; only the first invalid vital sign is reported;
+  an unknown billing status is replaced silently; image content is not checked, only the file extension.
 
 ## 10. References
 
