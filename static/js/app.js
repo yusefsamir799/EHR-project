@@ -44,6 +44,23 @@ document.addEventListener("DOMContentLoaded", () => {
       out.textContent = a > 0 && b > 0 ? (a / ((b / 100) ** 2)).toFixed(1) : "–"; };
     w.addEventListener("input", calc); h.addEventListener("input", calc); calc();
   }
+  
+  //-----------------------------------------------------------------------
+  // inline validation for forms marked data-validate (the form keeps novalidate, so the
+  // browser shows no pop-up; Bootstrap's was-validated class shows the message under the field)
+  document.querySelectorAll("form[data-validate]").forEach(form => {
+    form.addEventListener("submit", e => {
+      if (!form.checkValidity()) {
+        e.preventDefault();
+        form.classList.add("was-validated");
+        const first = form.querySelector(":invalid");
+        if (first) first.focus();
+      }
+    });
+    // a field the server marked invalid loses its red border as soon as the user edits it
+    form.querySelectorAll(".is-invalid").forEach(el =>
+      el.addEventListener("input", () => el.classList.remove("is-invalid")));
+  });
 
   // confirm deletes
   document.querySelectorAll("form[data-confirm]").forEach(f =>

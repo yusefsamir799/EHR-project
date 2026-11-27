@@ -7,4 +7,11 @@ ehr.db
 .coverage
 htmlcov/
 .DS_Store
+mail-settings.ps1
+<<<<<<< HEAD
+.vscode/
+=======
+.vscode/
+>>>>>>> fix/8-register-email-inline-validation
+.vscode/
 settings.json
