@@ -313,6 +313,8 @@ def register():
             errors.append("Username: 3-30 letters, digits, . _ -")
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", f["email"]):
             errors.append("Enter a valid email address.")
+            errs["email"] = "Enter a valid email address, like name@example.com."
+        # -----------------------------------------------------------------------
         prob = password_problems(pw)
         if prob:
             errors.append("Password needs " + ", ".join(prob) + ".")
@@ -390,6 +392,7 @@ def login():
         # does not reveal whether an account exists. Unknown users are checked against DUMMY_HASH.
         password_ok = check_password_hash(d["password_hash"] if d else DUMMY_HASH, pw)
         if not d or not password_ok:
+            flash("Wrong username or password.", "Danger")
             flash("Wrong username or password.", "Danger")
         elif not d["confirmed"]:
             flash("Please confirm your email address first (check your inbox).", "Warning")
