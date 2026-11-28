@@ -1,4 +1,4 @@
-# Testing documentation
+﻿# Testing documentation
 
 This document describes how the EHR application was tested: why testing matters for health software,
 which testing methods were used and what they are called in software engineering, every automated test
@@ -309,10 +309,10 @@ immediate message; it can be bypassed, so the server check stays.
 | Billing status | One of the dropdown options (`open`, `paid`, `insurance`); if not sent, the default `open` | `free` | `paid`, not sent |
 | Phone | Optional, max. 30, only digits, spaces and `+ ( ) / -` | `call me maybe` | `+49 (991) 3615-0` |
 | Insurance number | Optional, max. 30 (no KVNR pattern: patients may be insured abroad) | 31 characters | `A123456780` |
-| Weight / height | Decimal, 0.3–500 kg / 20–260 cm, comma allowed | `abc`, `nan`, `inf`, `900` | `72,5` |
-| Systolic / diastolic BP | Whole numbers, 40–300 / 20–200 | `120.9`, `999` | `230` / `130` |
+| Weight / height | Decimal, 0.3â€“500 kg / 20â€“260 cm, comma allowed | `abc`, `nan`, `inf`, `900` | `72,5` |
+| Systolic / diastolic BP | Whole numbers, 40â€“300 / 20â€“200 | `120.9`, `999` | `230` / `130` |
 | Blood pressure pair | Both values or neither; systolic higher than diastolic | `100/120`, `120/120`, one value only | `230/130`, both empty |
-| Heart rate | Whole number, 20–300 | `72.5`, `10` | `72` |
+| Heart rate | Whole number, 20â€“300 | `72.5`, `10` | `72` |
 | Medical history, medications, lab results, billing info | Max. 2000 characters | 2001 | 2000 |
 | Image caption | Max. 200 characters | 201 | 200 |
 
@@ -543,7 +543,7 @@ The automatic tests use a fake clock. To see the real behaviour without waiting 
 | 16 | Registration still revealed whether an email is registered: "An email was sent to ..." for a new email, "Check your inbox to confirm your account" for an existing one | Different messages in the two branches | Code review of PR #17 | `test_register_same_message_for_new_and_existing_email` | #20 |
 | 17 | Sessions created before the `session_version` update were not logged out by a password reset | The check was skipped when the session had no `session_version` | Code review | `test_reset_logs_out_session_without_version` | #20 |
 | 18 | The end-to-end script was not run by pytest and hid bug 13 | Renamed to `manual_test_ehr.py` in PR #17 | Code review of PR #17 | `tests/test_ehr.py` | #20 |
-| 19 | The session cookie was signed with the public key `dev-only-change-me` when `SECRET_KEY` was not set, so anyone could forge a session and sign in as any doctor without a password | Default value written in the code | Code review | `test_secret_key_*`, `test_app_does_not_use_the_public_default_secret_key`, manual test 6.10 | (this PR) |
+| 19 | The session cookie was signed with the public key `dev-only-change-me` when `SECRET_KEY` was not set, so anyone could forge a session and sign in as any doctor without a password | Default value written in the code | Code review | `test_secret_key_*`, `test_app_does_not_use_the_public_default_secret_key`, manual test 6.10 | #27 |
 
 Bugs 2 and 4 were found by searching for the same pattern as an earlier bug elsewhere in the code.
 This is a standard practice after any fix: a cause found once often exists in similar code.
