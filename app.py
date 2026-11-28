@@ -357,6 +357,18 @@ def own_patient_or_404(pid):
         abort(404)
     return p
 
+# Limits for vital signs: (lowest, highest) physically possible value, not normal values.
+# Used by the server check in parse_patient_form() and by the patient form (min/max), so
+# browser and server always use the same limits.
+VITAL_LIMITS = {
+    "weight_kg": (0.3, 500),
+    "height_cm": (20, 260),
+    "bp_sys": (40, 300),
+    "bp_dia": (20, 200),
+    "heart_rate": (20, 300),
+}
+app.jinja_env.globals["VITAL_LIMITS"] = VITAL_LIMITS
+
 def parse_patient_form(old_image=None):
     """Read and validate the patient form.
 
@@ -421,11 +433,11 @@ def parse_patient_form(old_image=None):
             bad(field, f"{display_name}: {val_str} is not valid.")
             return val_str      # keep what was typed, so the form shows it again and it can be corrected
 
-    d["weight_kg"] = validate_num("weight_kg", "Weight (kg)", 0.3, 500)
-    d["height_cm"] = validate_num("height_cm", "Height (cm)", 20, 260)
-    d["bp_sys"] = validate_num("bp_sys", "Systolic BP", 40, 300, is_int=True)
-    d["bp_dia"] = validate_num("bp_dia", "Diastolic BP", 20, 200, is_int=True)
-    d["heart_rate"] = validate_num("heart_rate", "Heart rate (bpm)", 20, 300, is_int=True)
+    d["weight_kg"] = validate_num("weight_kg", "Weight (kg)", *VITAL_LIMITS["weight_kg"])
+    d["height_cm"] = validate_num("height_cm", "Height (cm)", *VITAL_LIMITS["height_cm"])
+    d["bp_sys"] = validate_num("bp_sys", "Systolic BP", *VITAL_LIMITS["bp_sys"], is_int=True)
+    d["bp_dia"] = validate_num("bp_dia", "Diastolic BP", *VITAL_LIMITS["bp_dia"], is_int=True)
+    d["heart_rate"] = validate_num("heart_rate", "Heart rate (bpm)", *VITAL_LIMITS["heart_rate"], is_int=True)
 
     sys_provided = bool(d.get("bp_sys"))
     dia_provided = bool(d.get("bp_dia"))
