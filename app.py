@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from email.message import EmailMessage
 from functools import wraps
 
+from markupsafe import Markup
 from flask import (Flask, abort, flash, g, redirect, render_template, request,
                    send_from_directory, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -259,7 +260,7 @@ def register():
         send_mail_async(f["email"], "Confirm your EHR account", body)
         
         if not app.config["SMTP_HOST"] and is_local_request():
-            flash(f'Demo mode (no SMTP configured). Email link: <a href="{link}">{link}</a>', "info")
+            flash(Markup('Demo mode (no SMTP configured). Email link: <a href="{0}">{0}</a>').format(link), "info")
         else:
             flash(f"An email was sent to {f['email']}.", "success")
         return redirect(url_for("login"))
@@ -319,7 +320,7 @@ def forgot():
             send_mail_async(email, "Reset your EHR password", body)
             
             if not app.config["SMTP_HOST"] and is_local_request():
-                flash(f'Demo mode (no SMTP configured). Email link: <a href="{link}">{link}</a>', "info")
+                flash(Markup('Demo mode (no SMTP configured). Email link: <a href="{0}">{0}</a>').format(link), "info")
         flash("If this address is registered, a reset link has been sent.", "info")
         return redirect(url_for("login"))
     return render_template("forgot.html", errs={})
