@@ -61,7 +61,7 @@ unconfirmed-login test was checked with the correct password and with the two ch
 |---|---|---|---|
 | **Unit tests** | One function in isolation, no database or web request (e.g. `age()`) | pytest | few |
 | **Integration tests** | A route end to end: request, validation, database, files, response | pytest, Flask test client | most |
-| **System / end-to-end tests** | A full user flow through the application | `tests/test_ehr.py`, manual browser tests | few |
+| **System / end-to-end tests** | A full user flow through the application | `tests/manual_test_ehr.py`, manual browser tests | few |
 
 Many fast unit and integration tests and few slow end-to-end tests give fast feedback while still covering
 real use. These levels correspond to unit verification, integration testing and system testing in IEC 62304.
@@ -91,7 +91,7 @@ runs in a few seconds, so it can be run before every commit.
   Tests cannot influence each other, and the real `ehr.db` is never touched.
 - **Independence from the environment:** the tests force demo mode (`SMTP_HOST=""` in the app config), so the
   result does not depend on the terminal. Before this, a test run with the mail settings loaded sent 6 real
-  emails to fake addresses and `tests/test_ehr.py` failed. Verified with an unreachable SMTP server
+  emails to fake addresses and `tests/manual_test_ehr.py` failed. Verified with an unreachable SMTP server
   (`127.0.0.1`, port 1): 6 send attempts before the fix, 0 after.
 - **Checking all storage places:** tests that involve images check both the database row and the file on disk,
   because the bugs found were inconsistencies between the two.
@@ -319,12 +319,35 @@ name, and the typed values stay in the form.
 Testing both sides of each limit shows the limit is exactly where the rule says; the accepted cases
 ensure validation never blocks real clinical data.
 
-### 5.4 Original end-to-end script (`tests/test_ehr.py`)
+### 5.4 Original end-to-end script (`tests/manual_test_ehr.py`)
 
 Runs one complete flow: login required, registration, weak password rejected, login blocked until
 confirmed, confirmation, create / view / update / search patient, image upload and wrong file type,
 access control between two doctors, forgot password, SUS score calculation (scores 100 and 0 give mean 50),
 delete.
+
+It is a plain script (run with `python tests/manual_test_ehr.py`), not a pytest file, so pytest does not
+collect it. It must print `ALL TESTS PASSED`.
+
+### 5.5 Messages under the field (`tests/test_inline_errors.py`)
+
+Checks that every field error is printed **directly under its own field** and **not** in a red banner at
+the top (see `docs/FIXES.md`, section 2). Each test checks four things: the message text, its placement
+(helper `under(html, field_id, message)` looks at what comes right after the field), that no
+`alert-danger` banner exists, and that nothing was saved.
+
+| Group | Tests | What is checked |
+|---|---|---|
+| Register | 5 parametrised + 2 | each field, taken username, input kept but passwords never sent back |
+| Login | 3 | wrong password under the password box, unconfirmed account under the username box, rate limit above the button |
+| Forgot / reset | 2 | rate limit under the email box, both password errors at once |
+| Survey | 1 | each open question marked, given answers kept |
+| Patient form | 13 parametrised + 4 | each field, blood pressure message under the empty box, sex, billing status, one message per bad field |
+| Image type | 2 | bug 13: message instead of HTTP 500, old image kept on edit |
+| Fresh pages | 5 | a page without an error contains no error markup |
+
+The login and forgot routes are rate limited per IP and username/email, so each test uses its own username
+or email, and the page-view test calls `ehr.limiter.reset()`.
 
 ## 6. Manual tests
 
@@ -338,6 +361,18 @@ Gmail, `smtp.gmail.com`, port 587, STARTTLS, app password.
 | Reset email for a registered address | forgot password, same address | neutral message; email received; new password works | Pass |
 | No email for an unknown address | forgot password, `nobody@example.com` | identical neutral message; no email sent | Pass |
 | Sent log | team account, Sent folder | only the two expected emails | Pass |
+
+### 6.0 Messages under the field (browser)
+
+The automated tests cannot judge colours, scrolling or the date picker. Check by hand:
+
+1. `/login`, wrong password: red box and message under the password field, no banner at the top.
+2. `/patients/new`: heart rate `500`, phone `abc`, systolic `100` with diastolic empty, no sex selected,
+   a `.php` file as image. Each message appears under its own field, the page scrolls to the first one,
+   and a message disappears when its field is edited. Check the date of birth field as well (the date
+   picker shows a copy of the field, which must turn red and normal again).
+3. `/sus`: leave questions 4 and 9 empty. Only those two get a red frame and a message, the other answers
+   stay selected.
 
 ### 6.2 Reproduction of bug 1 (browser and debug output)
 
@@ -415,6 +450,8 @@ cleanup automatically, e.g. nightly.
 | 10 | Deleting a patient removed the image before the database row; if the database delete failed, the record stayed without its image (permanent loss) | File deleted first, although only the database can roll back | Code review | `test_failed_delete_keeps_image` | #10 |
 | 11 | An unknown billing status (only possible with a manipulated form) was silently replaced by `open` and saved, instead of being rejected | The check corrected the value instead of reporting an error | Field-by-field review | `billing-unknown`, `billing-paid`, `billing-empty` | #11 |
 | 12 | With several wrong vital signs, only the first was reported, without naming the field, and the vital signs typed after it disappeared from the form | One `try` block around all five vital signs: the first error skipped the rest | Code review | `test_all_invalid_vital_signs_are_reported`, `test_typed_vital_signs_are_kept_after_an_error` | #11 |
+| 13 | A rejected image type (for example `evil.php`) crashed create and edit with HTTP 500 instead of showing a message | `parse_patient_form` returned without the key `image_file` in that branch | `tests/manual_test_ehr.py` crashed at this step | `test_create_with_wrong_image_type_*`, `test_edit_with_wrong_image_type_*` | this change |
+| 14 | Field errors were shown as banners at the top of the page, far from the field (and twice on the registration page) | Errors were passed with `flash()`, not to the template | Usability review | `tests/test_inline_errors.py` | this change |
 
 Bugs 2 and 4 were found by searching for the same pattern as an earlier bug elsewhere in the code.
 This is a standard practice after any fix: a cause found once often exists in similar code.

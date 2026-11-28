@@ -57,10 +57,26 @@ document.addEventListener("DOMContentLoaded", () => {
         if (first) first.focus();
       }
     });
-    // a field the server marked invalid loses its red border as soon as the user edits it
-    form.querySelectorAll(".is-invalid").forEach(el =>
-      el.addEventListener("input", () => el.classList.remove("is-invalid")));
   });
+
+  // Error messages from the server (form field errors, see templates/_macros.html):
+  // 1) jump to the first field with an error, so it is visible even on a long form
+  const firstBad = document.querySelector(".is-invalid:not([type=hidden])");
+  if (firstBad) { firstBad.focus({preventScroll: true}); firstBad.scrollIntoView({block: "center"}); }
+
+  // 2) as soon as the user edits that field, its red border and message disappear
+  const clearError = e => {
+    const el = e.target;
+    if (!el.classList || !el.classList.contains("is-invalid")) return;
+    // radio buttons: clear the whole group
+    (el.name && el.type === "radio" ? document.getElementsByName(el.name) : [el]).forEach(x => x.classList.remove("is-invalid"));
+    if (el._flatpickr && el._flatpickr.altInput) el._flatpickr.altInput.classList.remove("is-invalid");   // date picker shows a copy of the field
+    const box = el.closest("fieldset, .input-group, .mb-3, .mb-2, [class*='col-']") || el.parentElement;
+    box.querySelectorAll(".invalid-feedback.d-block").forEach(m => m.classList.remove("d-block"));
+    const fs = el.closest("fieldset"); if (fs) fs.classList.remove("border", "border-danger", "rounded");
+  };
+  document.addEventListener("input", clearError);
+  document.addEventListener("change", clearError);
 
   // confirm deletes
   document.querySelectorAll("form[data-confirm]").forEach(f =>
