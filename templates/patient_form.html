@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ 'New patient' if mode=='new' else 'Edit patient' }}{% endblock %}
+{% from "_macros.html" import inv, fb %}
 {% block content %}
 {% set sel_a = (p.get('allergies') or '').split(',') %}{% set sel_i = (p.get('immunizations') or '').split(',') %}
 <div class="container py-4" style="max-width:900px">
@@ -9,18 +10,18 @@
 
     <h2 class="section-title mt-0">Demographics</h2>
     <div class="row g-3">
-      <div class="col-md-6"><label class="form-label" for="first_name">First name *</label><input class="form-control" id="first_name" name="first_name" value="{{ p.get('first_name','') }}" required></div>
-      <div class="col-md-6"><label class="form-label" for="last_name">Last name *</label><input class="form-control" id="last_name" name="last_name" value="{{ p.get('last_name','') }}" required></div>
-      <div class="col-md-4"><label class="form-label" for="dob">Date of birth *</label><input class="form-control datepick" id="dob" name="dob" value="{{ p.get('dob','') }}" placeholder="Select date" required></div>
+      <div class="col-md-6"><label class="form-label" for="first_name">First name *</label><input class="form-control{{ inv(errs, 'first_name') }}" id="first_name" name="first_name" value="{{ p.get('first_name','') }}" required>{{ fb(errs, 'first_name', 'First name is required.') }}</div>
+      <div class="col-md-6"><label class="form-label" for="last_name">Last name *</label><input class="form-control{{ inv(errs, 'last_name') }}" id="last_name" name="last_name" value="{{ p.get('last_name','') }}" required>{{ fb(errs, 'last_name', 'Last name is required.') }}</div>
+      <div class="col-md-4"><label class="form-label" for="dob">Date of birth *</label><input class="form-control datepick{{ inv(errs, 'dob') }}" id="dob" name="dob" value="{{ p.get('dob','') }}" placeholder="Select date" required>{{ fb(errs, 'dob', 'Date of birth is required.') }}</div>
       <div class="col-md-8"><span class="form-label d-block">Sex *</span>
-        {% for g_ in G %}<div class="form-check form-check-inline"><input class="form-check-input" type="radio" name="gender" id="g{{ loop.index }}" value="{{ g_ }}" {{ 'checked' if p.get('gender')==g_ }} required><label class="form-check-label" for="g{{ loop.index }}">{{ g_ }}</label></div>{% endfor %}</div>
-      <div class="col-md-6"><label class="form-label" for="phone">Phone</label><input class="form-control" id="phone" name="phone" value="{{ p.get('phone') or '' }}"></div>
-      <div class="col-md-6"><label class="form-label" for="insurance_no">Insurance number</label><input class="form-control" id="insurance_no" name="insurance_no" value="{{ p.get('insurance_no') or '' }}"></div>
+        {% for g_ in G %}<div class="form-check form-check-inline"><input class="form-check-input{{ inv(errs, 'gender') }}" type="radio" name="gender" id="g{{ loop.index }}" value="{{ g_ }}" {{ 'checked' if p.get('gender')==g_ }} required><label class="form-check-label" for="g{{ loop.index }}">{{ g_ }}</label></div>{% endfor %}{{ fb(errs, 'gender') }}</div>
+      <div class="col-md-6"><label class="form-label" for="phone">Phone</label><input class="form-control{{ inv(errs, 'phone') }}" id="phone" name="phone" value="{{ p.get('phone') or '' }}">{{ fb(errs, 'phone') }}</div>
+      <div class="col-md-6"><label class="form-label" for="insurance_no">Insurance number</label><input class="form-control{{ inv(errs, 'insurance_no') }}" id="insurance_no" name="insurance_no" value="{{ p.get('insurance_no') or '' }}">{{ fb(errs, 'insurance_no') }}</div>
     </div>
 
     <h2 class="section-title">Medical history and medication</h2>
-    <div class="mb-3"><label class="form-label" for="medical_history">Medical history</label><textarea class="form-control" id="medical_history" name="medical_history" rows="4" placeholder="Diagnoses, past operations, family history">{{ p.get('medical_history') or '' }}</textarea></div>
-    <div class="mb-3"><label class="form-label" for="medications">Current medication</label><textarea class="form-control" id="medications" name="medications" rows="3" placeholder="Drug, dose, frequency">{{ p.get('medications') or '' }}</textarea></div>
+    <div class="mb-3"><label class="form-label" for="medical_history">Medical history</label><textarea class="form-control{{ inv(errs, 'medical_history') }}" id="medical_history" name="medical_history" rows="4" placeholder="Diagnoses, past operations, family history">{{ p.get('medical_history') or '' }}</textarea>{{ fb(errs, 'medical_history') }}</div>
+    <div class="mb-3"><label class="form-label" for="medications">Current medication</label><textarea class="form-control{{ inv(errs, 'medications') }}" id="medications" name="medications" rows="3" placeholder="Drug, dose, frequency">{{ p.get('medications') or '' }}</textarea>{{ fb(errs, 'medications') }}</div>
     <div class="row g-3">
       <div class="col-md-6"><fieldset><legend class="form-label fs-6">Known allergies</legend>
         {% for a in A %}<div class="form-check"><input class="form-check-input" type="checkbox" name="allergies" value="{{ a }}" id="al{{ loop.index }}" {{ 'checked' if a in sel_a }}><label class="form-check-label" for="al{{ loop.index }}">{{ a }}</label></div>{% endfor %}</fieldset></div>
@@ -30,19 +31,19 @@
 
     <h2 class="section-title">Vital signs and statistics</h2>
     <div class="row g-3">
-      <div class="col-6 col-md-3"><label class="form-label" for="weight_kg">Weight (kg)</label><input class="form-control" id="weight_kg" name="weight_kg" inputmode="decimal" value="{{ p.get('weight_kg') if p.get('weight_kg') is not none else '' }}"></div>
-      <div class="col-6 col-md-3"><label class="form-label" for="height_cm">Height (cm)</label><input class="form-control" id="height_cm" name="height_cm" inputmode="decimal" value="{{ p.get('height_cm') if p.get('height_cm') is not none else '' }}"></div>
+      <div class="col-6 col-md-3"><label class="form-label" for="weight_kg">Weight (kg)</label><input class="form-control{{ inv(errs, 'weight_kg') }}" id="weight_kg" name="weight_kg" inputmode="decimal" value="{{ p.get('weight_kg') if p.get('weight_kg') is not none else '' }}">{{ fb(errs, 'weight_kg') }}</div>
+      <div class="col-6 col-md-3"><label class="form-label" for="height_cm">Height (cm)</label><input class="form-control{{ inv(errs, 'height_cm') }}" id="height_cm" name="height_cm" inputmode="decimal" value="{{ p.get('height_cm') if p.get('height_cm') is not none else '' }}">{{ fb(errs, 'height_cm') }}</div>
       <div class="col-md-3"><span class="form-label d-block">BMI</span><div class="fs-4 pt-1" id="bmi">–</div></div>
-      <div class="col-md-3"><label class="form-label" for="heart_rate">Heart rate (bpm)</label><input class="form-control" id="heart_rate" name="heart_rate" inputmode="numeric" value="{{ p.get('heart_rate') if p.get('heart_rate') is not none else '' }}"></div>
-      <div class="col-6 col-md-3"><label class="form-label" for="bp_sys">Blood pressure systolic</label><input class="form-control" id="bp_sys" name="bp_sys" inputmode="numeric" value="{{ p.get('bp_sys') if p.get('bp_sys') is not none else '' }}"></div>
-      <div class="col-6 col-md-3"><label class="form-label" for="bp_dia">Diastolic</label><input class="form-control" id="bp_dia" name="bp_dia" inputmode="numeric" value="{{ p.get('bp_dia') if p.get('bp_dia') is not none else '' }}"></div>
+      <div class="col-md-3"><label class="form-label" for="heart_rate">Heart rate (bpm)</label><input class="form-control{{ inv(errs, 'heart_rate') }}" id="heart_rate" name="heart_rate" inputmode="numeric" value="{{ p.get('heart_rate') if p.get('heart_rate') is not none else '' }}">{{ fb(errs, 'heart_rate') }}</div>
+      <div class="col-6 col-md-3"><label class="form-label" for="bp_sys">Blood pressure systolic</label><input class="form-control{{ inv(errs, 'bp_sys') }}" id="bp_sys" name="bp_sys" inputmode="numeric" value="{{ p.get('bp_sys') if p.get('bp_sys') is not none else '' }}">{{ fb(errs, 'bp_sys') }}</div>
+      <div class="col-6 col-md-3"><label class="form-label" for="bp_dia">Diastolic</label><input class="form-control{{ inv(errs, 'bp_dia') }}" id="bp_dia" name="bp_dia" inputmode="numeric" value="{{ p.get('bp_dia') if p.get('bp_dia') is not none else '' }}">{{ fb(errs, 'bp_dia') }}</div>
     </div>
 
     <h2 class="section-title">Laboratory and radiology</h2>
-    <div class="mb-3"><label class="form-label" for="lab_results">Laboratory test results</label><textarea class="form-control" id="lab_results" name="lab_results" rows="3" placeholder="e.g. HbA1c 6.1 % (2026-10-02)">{{ p.get('lab_results') or '' }}</textarea></div>
+    <div class="mb-3"><label class="form-label" for="lab_results">Laboratory test results</label><textarea class="form-control{{ inv(errs, 'lab_results') }}" id="lab_results" name="lab_results" rows="3" placeholder="e.g. HbA1c 6.1 % (2026-10-02)">{{ p.get('lab_results') or '' }}</textarea>{{ fb(errs, 'lab_results') }}</div>
     <div class="row g-3 align-items-start">
-      <div class="col-md-7"><label class="form-label" for="image">Radiology image (PNG, JPG, GIF or WEBP, max 5 MB)</label><input class="form-control" type="file" id="image" name="image" accept="image/png,image/jpeg,image/gif,image/webp">
-        <label class="form-label mt-3" for="image_caption">Image caption</label><input class="form-control" id="image_caption" name="image_caption" value="{{ p.get('image_caption') or '' }}" placeholder="e.g. Chest X-ray, PA view">
+      <div class="col-md-7"><label class="form-label" for="image">Radiology image (PNG, JPG, GIF or WEBP, max 5 MB)</label><input class="form-control{{ inv(errs, 'image') }}" type="file" id="image" name="image" accept="image/png,image/jpeg,image/gif,image/webp">{{ fb(errs, 'image') }}
+        <label class="form-label mt-3" for="image_caption">Image caption</label><input class="form-control{{ inv(errs, 'image_caption') }}" id="image_caption" name="image_caption" value="{{ p.get('image_caption') or '' }}" placeholder="e.g. Chest X-ray, PA view">{{ fb(errs, 'image_caption') }}
         {% if mode=='edit' and p.get('image_file') %}<div class="form-check mt-3"><input class="form-check-input" type="checkbox" name="remove_image" value="1" id="rm"><label class="form-check-label" for="rm">Remove the current image</label></div>{% endif %}</div>
       <div class="col-md-5">
         {% if mode=='edit' and p.get('image_file') %}<img class="xray" src="{{ url_for('patient_image', pid=p['id']) }}" alt="Current radiology image"><div class="form-text">Current image</div>{% endif %}
@@ -51,9 +52,9 @@
 
     <h2 class="section-title">Billing</h2>
     <div class="row g-3">
-      <div class="col-md-8"><label class="form-label" for="billing_info">Billing information</label><textarea class="form-control" id="billing_info" name="billing_info" rows="2" placeholder="Services, codes, amounts">{{ p.get('billing_info') or '' }}</textarea></div>
-      <div class="col-md-4"><label class="form-label" for="billing_status">Status</label><select class="form-select" id="billing_status" name="billing_status">
-        {% for v,l in [('open','Open'),('paid','Paid'),('insurance','Sent to insurance')] %}<option value="{{ v }}" {{ 'selected' if p.get('billing_status')==v }}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="col-md-8"><label class="form-label" for="billing_info">Billing information</label><textarea class="form-control{{ inv(errs, 'billing_info') }}" id="billing_info" name="billing_info" rows="2" placeholder="Services, codes, amounts">{{ p.get('billing_info') or '' }}</textarea>{{ fb(errs, 'billing_info') }}</div>
+      <div class="col-md-4"><label class="form-label" for="billing_status">Status</label><select class="form-select{{ inv(errs, 'billing_status') }}" id="billing_status" name="billing_status">
+        {% for v,l in [('open','Open'),('paid','Paid'),('insurance','Sent to insurance')] %}<option value="{{ v }}" {{ 'selected' if p.get('billing_status')==v }}>{{ l }}</option>{% endfor %}</select>{{ fb(errs, 'billing_status') }}</div>
     </div>
 
     <div class="d-flex gap-2 mt-4">

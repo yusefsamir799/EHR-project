@@ -1,0 +1,13 @@
+{# Helpers that print a field's error message directly under the field.
+
+   The view passes errs = {field_name: message}. In a template:
+     <input class="form-control{{ inv(errs, 'email') }}" ...>   adds " is-invalid" (red border) on error
+     {{ fb(errs, 'email', 'Enter a valid email.') }}             the message under the field
+         - server error present -> that message, always visible
+         - no server error      -> the optional default text, shown by Bootstrap only when the
+                                   browser-side check (app.js, form[data-validate]) fails
+     {{ form_error(errs) }}                                      message for the whole form (key "_form"),
+                                                                 printed just above the submit button #}
+{% macro inv(errs, key) %}{{ ' is-invalid' if errs and errs.get(key) }}{% endmacro %}
+{% macro fb(errs, key, default='') %}{% set m = errs.get(key) if errs else none %}{% if m or default %}<div class="invalid-feedback{{ ' d-block' if m }}">{{ m or default }}</div>{% endif %}{% endmacro %}
+{% macro form_error(errs) %}{% if errs and errs.get('_form') %}<div class="invalid-feedback d-block mb-2" role="alert">{{ errs.get('_form') }}</div>{% endif %}{% endmacro %}

@@ -1,16 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Register{% endblock %}
+{% from "_macros.html" import inv, fb %}
 {% block content %}
 <div class="container"><div class="auth-card panel">
 <h1 class="h3 mb-1">Register as a doctor</h1>
 <p class="text-secondary">We will email you a link to confirm your address before you can sign in.</p>
 <form method="post" novalidate data-validate><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-  <div class="mb-3"><label class="form-label" for="full_name">Full name</label><input class="form-control" id="full_name" name="full_name" value="{{ f.get('full_name','') }}" required></div>
-  <div class="row"><div class="col-sm-6 mb-3"><label class="form-label" for="username">Username</label><input class="form-control" id="username" name="username" value="{{ f.get('username','') }}" autocomplete="username" required></div>
+  <div class="mb-3"><label class="form-label" for="full_name">Full name</label><input class="form-control{{ inv(errs, 'full_name') }}" id="full_name" name="full_name" value="{{ f.get('full_name','') }}" required>{{ fb(errs, 'full_name', 'Enter your full name.') }}</div>
+  <div class="row"><div class="col-sm-6 mb-3"><label class="form-label" for="username">Username</label><input class="form-control{{ inv(errs, 'username') }}" id="username" name="username" value="{{ f.get('username','') }}" autocomplete="username" required pattern="[A-Za-z0-9_.\-]{3,30}">{{ fb(errs, 'username', 'Username: 3-30 letters, digits, . _ -') }}</div>
   <div class="col-sm-6 mb-3"><label class="form-label" for="specialty">Specialty</label><input class="form-control" id="specialty" name="specialty" value="{{ f.get('specialty','') }}" placeholder="e.g. General practice"></div></div>
   
-  <div class="mb-3"><label class="form-label" for="email">Email address</label><input class="form-control{{ ' is-invalid' if (errs or {}).get('email') }}" type="email" id="email" name="email" value="{{ f.get('email','') }}" autocomplete="email" required pattern="[^@\s]+@[^@\s]+\.[^@\s]+">
-    <div class="invalid-feedback">{{ (errs or {}).get('email') or 'Enter a valid email address, like name@example.com.' }}</div>
+  <div class="mb-3"><label class="form-label" for="email">Email address</label><input class="form-control{{ inv(errs, 'email') }}" type="email" id="email" name="email" value="{{ f.get('email','') }}" autocomplete="email" required pattern="[^@\s]+@[^@\s]+\.[^@\s]+">
+    {{ fb(errs, 'email', 'Enter a valid email address, like name@example.com.') }}
   </div>
 
   {% include "_pwfields.html" %}
