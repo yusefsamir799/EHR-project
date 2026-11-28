@@ -40,7 +40,7 @@
 <main id="main">
   <div class="container mt-3">
     {% with msgs = get_flashed_messages(with_categories=true) %}
-      {% for cat, m in msgs %}<div class="alert alert-{{ cat }} alert-dismissible fade show" role="alert">{{ m|safe if cat=='info' and 'Demo mode' in m else m }}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button></div>{% endfor %}
+      {% for cat, m in msgs %}<div class="alert alert-{{ cat }} alert-dismissible fade show" role="alert">{{ m }}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button></div>{% endfor %}
     {% endwith %}
   </div>
   {% block content %}{% endblock %}
