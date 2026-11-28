@@ -112,6 +112,39 @@ def test_unconfirmed_account_wrong_password_gets_generic_message(app):
     r = anon_client(app).post("/login", data={"_csrf": CSRF, "username": "drnew", "password": "wrong"})
     assert b"Wrong username or password" in r.data                       # same as for an unknown user
     assert b"confirm your email" not in r.data                           # does not reveal the account    
+ # ------------------------------------------------------------------ EMAIL IN THE SERVER CONSOLE
+# Confirmation and reset links work like keys to an account. On a real server the console output ends up in
+# log files, so in real email mode the link must never be printed. In demo mode (no mail server) the console
+# is the intended way to see the email on your own computer, so the full text stays.
+RESET_LINK = "http://localhost/reset/SECRET-TOKEN-123"
+MAIL_BODY = f"Hello Dr. Test,\n\nreset your password:\n{RESET_LINK}\n\nValid for 1 hour."
+
+
+class FakeSMTP:
+    """Stands in for smtplib.SMTP: accepts everything, sends nothing."""
+    def __init__(self, *args, **kwargs): pass
+    def __enter__(self): return self
+    def __exit__(self, *exc): return False
+    def starttls(self): pass
+    def login(self, user, password): pass
+    def send_message(self, msg): pass
+
+
+def test_real_email_mode_does_not_print_the_link(app, monkeypatch, capsys):
+    app.config.update(SMTP_HOST="smtp.example.test", SMTP_USER="", SMTP_PASS="")
+    monkeypatch.setattr(ehr.smtplib, "SMTP", FakeSMTP)
+    assert ehr.send_mail("dr.test@example.com", "Reset your EHR password", MAIL_BODY) is True
+    out = capsys.readouterr().out
+    assert "SECRET-TOKEN-123" not in out              # no reset link in the log
+    assert "dr.test@example.com" not in out           # no email address either (data minimisation)
+    assert "Reset your EHR password" in out           # a short note that a mail was sent is fine
+
+
+def test_demo_mode_still_prints_the_link(app, capsys):
+    app.config.update(SMTP_HOST="")
+    assert ehr.send_mail("dr.test@example.com", "Reset your EHR password", MAIL_BODY) is False
+    assert RESET_LINK in capsys.readouterr().out      # the demo still shows the full email on this computer
+ 
  #------------------------------------------------------------------ RATE LIMITING & TIMING
 def test_rate_limiting_login(app):
     c = anon_client(app)
