@@ -1,7 +1,8 @@
 # Fixes and changes: inline messages and related bugs
 
 This document records what was changed in the review and fix sessions, why, how to check it, and what is
-still open. The detailed test documentation is in [`TESTING.md`](TESTING.md).
+still open. Later changes: the end-to-end script is called `tests/test_ehr.py` again (PR #20), and the
+follow-up fixes after PR #17 are listed in `TESTING.md`, section 7 (bugs 15 to 18). The detailed test documentation is in [`TESTING.md`](TESTING.md).
 
 ## 1. Summary
 
@@ -130,7 +131,7 @@ Not changed: `requirements.txt`, `static/css`, `seed_demo.py`, all other templat
 ```bash
 pip install -r requirements.txt pytest
 python -m pytest tests/ -v            # 123 tests: 87 existing + 36 new
-python tests/manual_test_ehr.py       # must end with ALL TESTS PASSED
+python tests/test_ehr.py              # must end with ALL TESTS PASSED (renamed back in PR #20)
 ```
 
 Browser check (the automated tests cannot see colours or the date picker; see `TESTING.md` 6.7):

@@ -263,10 +263,11 @@ python -m coverage report -m --include=app.py
 |---|---|
 | `tests/test_crud.py` | Patient create / read / update / delete, validation, image handling, access control, CSRF |
 | `tests/test_auth.py` | Login, registration, forgot password |
-| `tests/test_validation.py` | Plausibility and length limits of patient data |
+| `tests/test_validation.py` | Plausibility and length limits of patient data; browser limits of the vital signs |
 | `tests/test_register_email.py` | Email check on the registration form |
 | `tests/test_inline_errors.py` | Every field error appears under its field, not in a banner at the top |
-| `tests/manual_test_ehr.py` | Original end-to-end flow (a script: `python tests/manual_test_ehr.py`) |
+| `tests/test_ehr.py` | Original end-to-end flow (a script, also run by pytest: `python tests/test_ehr.py`) |
+| `tests/test_pages.py` | HTML structure of every page: nesting, duplicate ids, labels, escaped names |
 
 Full description of every test, the manual tests and the bugs they found: [`docs/TESTING.md`](docs/TESTING.md).
 What was changed and what is still open: [`docs/FIXES.md`](docs/FIXES.md).
