@@ -2,11 +2,12 @@
 Tests for login, registration and password reset.
 Run:  python -m pytest tests/test_auth.py -v
 """
+import re
 import sqlite3
 
 from werkzeug.security import generate_password_hash
 
-from test_crud import app, CSRF, make_doctor, anon_client, rows   # reuse helpers from test_crud.py
+from test_crud import app, CSRF, make_doctor, anon_client, rows, doc_a   # reuse helpers from test_crud.py
 import app as ehr
 
 
@@ -129,3 +130,38 @@ def test_rate_limiting_forgot(app):
     r = c.post("/forgot", data={"_csrf": CSRF, "email": "hacker@test.de"})
     assert r.status_code == 429
     assert b"Too many attempts" in r.data   
+
+#session reset after update
+def test_reset_logs_out_session_without_version(app, doc_a):
+    """A session from before the update (no session_version) must also end after a reset."""
+    con = sqlite3.connect(app.config["DATABASE"])
+    con.execute("UPDATE doctors SET session_version = session_version + 1")
+    con.commit()
+    con.close()
+    r = doc_a.get("/patients")
+    assert r.status_code == 302 and "/login" in r.headers["Location"]    
+#------------------------------------------------------------------ OPENING LOGIN/FORGOT PAGES IS NOT LIMITED
+def test_opening_login_and_forgot_pages_is_not_limited(app):
+    """Only failed attempts (POST) count; just opening the pages (GET) must never be blocked."""
+    c = anon_client(app)
+    for _ in range(10):
+        assert c.get("/login").status_code == 200
+        assert c.get("/forgot").status_code == 200
+
+#-------------------------------------------------- REGISTER SAME MESSAGE FOR NEW AND EXISTING EMAIL
+def register_from_remote(app, username, email):
+    """Register from another computer (so no demo link) and return the messages shown."""
+    pw = "Strong-Pass-2026!"
+    r = anon_client(app).post("/register", environ_base=REMOTE, follow_redirects=True, data={
+        "_csrf": CSRF, "full_name": "Test Doctor", "username": username, "email": email,
+        "password": pw, "password2": pw})
+    html = r.get_data(as_text=True).replace(email, "EMAIL")       # compare without the address
+    return re.findall(r'class="alert alert-(\w+)[^"]*"[^>]*>([^<]*)<', html)
+
+
+def test_register_same_message_for_new_and_existing_email(app):
+    make_doctor(app, "existing")                       # owns existing@test.de
+    new = register_from_remote(app, "newuser1", "new@test.de")
+    taken = register_from_remote(app, "newuser2", "existing@test.de")
+    assert new == taken
+    assert len(rows(app, "SELECT * FROM doctors WHERE email='existing@test.de'")) == 1   # no second account

@@ -1,7 +1,7 @@
 """
 EHR Application of Health Informatics  (THD, Prof. Dr. Mouzhi Ge)
 Backend: Python + Flask + SQLite.  Frontend: HTML5, CSS3, Bootstrap 5, flatpickr.
-Written from scratch; viewpoint = the doctor.
+
 """
 import os, re, secrets, smtplib, sqlite3, uuid, threading, math
 from datetime import datetime, timedelta
@@ -138,7 +138,7 @@ def load_user():
         g.doctor = db().execute("SELECT * FROM doctors WHERE id=?", (session["doctor_id"],)).fetchone()
         if g.doctor is None:
             session.clear()
-        elif "session_version" in session and g.doctor["session_version"] != session["session_version"]:
+        elif g.doctor["session_version"] != session.get("session_version", 0):
             session.clear()
             g.doctor = None
 
@@ -243,7 +243,7 @@ def register():
             elif existing_email:
                 body = f"Hello Dr. {existing_email['full_name']},\n\nSomeone tried to register with your address. If this was you, sign in or reset your password."
                 send_mail_async(existing_email["email"], "Registration attempt", body)
-                flash("Check your inbox to confirm your account.", "success")
+                flash(f"An email was sent to {f['email']}.", "success")  # same text as for a new email
                 return redirect(url_for("login"))
 
         if errs:
@@ -279,7 +279,7 @@ def confirm(token):
     return redirect(url_for("login"))
 
 @app.route("/login", methods=["GET", "POST"])
-@limiter.limit("5 per minute", key_func=limit_key)
+@limiter.limit("5 per minute", key_func=limit_key, methods=["POST"])
 def login():
     if request.method == "POST":
         u, pw = request.form.get("username", "").strip(), request.form.get("password", "")
@@ -307,7 +307,7 @@ def logout():
     return redirect(url_for("index"))
 
 @app.route("/forgot", methods=["GET", "POST"])
-@limiter.limit("5 per minute", key_func=limit_key)
+@limiter.limit("5 per minute", key_func=limit_key, methods=["POST"])
 def forgot():
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
@@ -433,6 +433,7 @@ def parse_patient_form(old_image=None):
         ext = img_file.filename.rsplit(".", 1)[-1].lower()
         if ext not in ALLOWED_IMG:
             errors.append("Image must be PNG, JPG, GIF or WEBP.")
+            d["image_file"] = old_image  # keep the current image; the wrong file is not saved
         else:
             name = f"{uuid.uuid4().hex}.{ext}"
             img_file.save(os.path.join(app.config["UPLOAD_DIR"], secure_filename(name)))
