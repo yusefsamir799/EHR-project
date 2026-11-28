@@ -1,7 +1,8 @@
 """
 EHR Application of Health Informatics  (THD, Prof. Dr. Mouzhi Ge)
 Backend: Python + Flask + SQLite.  Frontend: HTML5, CSS3, Bootstrap 5, flatpickr.
-
+BASE = os.path.abspath(os.path.dirname(__file__))
+app = Flask(__name__)
 """
 import os, re, secrets, smtplib, sqlite3, uuid, threading, math
 from datetime import datetime, timedelta
@@ -18,8 +19,16 @@ from flask_limiter.util import get_remote_address
 
 BASE = os.path.abspath(os.path.dirname(__file__))
 app = Flask(__name__)
+def secret_key_from(environ):
+    """Return the key that signs the session cookie.
+
+    SECRET_KEY from the environment if set (a real server); otherwise a new random key at every start.
+    A key written in the code would be public, so anyone could sign their own session cookie.
+    Trade-off: without the variable, restarting the app signs everyone out.
+    """
+    return environ.get("SECRET_KEY") or secrets.token_hex(32)
 app.config.update(
-    SECRET_KEY=os.environ.get("SECRET_KEY", "dev-only-change-me"),
+    SECRET_KEY=secret_key_from(os.environ),
     DATABASE=os.environ.get("EHR_DB", os.path.join(BASE, "ehr.db")),
     UPLOAD_DIR=os.path.join(BASE, "uploads"),
     MAX_CONTENT_LENGTH=5 * 1024 * 1024,          # 5 MB upload limit

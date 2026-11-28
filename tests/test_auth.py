@@ -165,3 +165,22 @@ def test_register_same_message_for_new_and_existing_email(app):
     taken = register_from_remote(app, "newuser2", "existing@test.de")
     assert new == taken
     assert len(rows(app, "SELECT * FROM doctors WHERE email='existing@test.de'")) == 1   # no second account
+# ------------------------------------------------------------------ SECRET KEY
+# The session cookie is signed with SECRET_KEY. A key that is public (written in the code) would let anyone
+# sign their own cookie, e.g. doctor_id=1 with fresh login times. The app must never use such a key.
+PUBLIC_DEFAULT = "dev-only-change-me"
+
+
+def test_secret_key_from_environment_is_used():
+    assert ehr.secret_key_from({"SECRET_KEY": "set-by-the-server"}) == "set-by-the-server"
+
+
+def test_secret_key_is_random_when_not_set():
+    first = ehr.secret_key_from({})
+    second = ehr.secret_key_from({})                  # like a second start of the app
+    assert len(first) >= 32 and first != PUBLIC_DEFAULT
+    assert first != second                            # a new, unpredictable key at every start
+
+
+def test_app_does_not_use_the_public_default_secret_key():
+    assert ehr.app.config["SECRET_KEY"] != PUBLIC_DEFAULT
