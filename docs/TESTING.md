@@ -1,4 +1,4 @@
-﻿# Testing documentation
+# Testing documentation
 
 This document describes how the EHR application was tested: why testing matters for health software,
 which testing methods were used and what they are called in software engineering, every automated test
@@ -309,10 +309,10 @@ immediate message; it can be bypassed, so the server check stays.
 | Billing status | One of the dropdown options (`open`, `paid`, `insurance`); if not sent, the default `open` | `free` | `paid`, not sent |
 | Phone | Optional, max. 30, only digits, spaces and `+ ( ) / -` | `call me maybe` | `+49 (991) 3615-0` |
 | Insurance number | Optional, max. 30 (no KVNR pattern: patients may be insured abroad) | 31 characters | `A123456780` |
-| Weight / height | Decimal, 0.3â€“500 kg / 20â€“260 cm, comma allowed | `abc`, `nan`, `inf`, `900` | `72,5` |
-| Systolic / diastolic BP | Whole numbers, 40â€“300 / 20â€“200 | `120.9`, `999` | `230` / `130` |
+| Weight / height | Decimal, 0.3–500 kg / 20–260 cm, comma allowed | `abc`, `nan`, `inf`, `900` | `72,5` |
+| Systolic / diastolic BP | Whole numbers, 40–300 / 20–200 | `120.9`, `999` | `230` / `130` |
 | Blood pressure pair | Both values or neither; systolic higher than diastolic | `100/120`, `120/120`, one value only | `230/130`, both empty |
-| Heart rate | Whole number, 20â€“300 | `72.5`, `10` | `72` |
+| Heart rate | Whole number, 20–300 | `72.5`, `10` | `72` |
 | Medical history, medications, lab results, billing info | Max. 2000 characters | 2001 | 2000 |
 | Image caption | Max. 200 characters | 201 | 200 |
 
