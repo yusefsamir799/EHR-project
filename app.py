@@ -3,7 +3,7 @@ EHR Application of Health Informatics  (THD, Prof. Dr. Mouzhi Ge)
 Backend: Python + Flask + SQLite.  Frontend: HTML5, CSS3, Bootstrap 5, flatpickr.
 
 """
-import os, re, secrets, smtplib, sqlite3, uuid, threading, math
+import os, re, secrets, smtplib, sqlite3, uuid, threading, math,time 
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 from functools import wraps
@@ -132,6 +132,15 @@ def csrf_protect():
         if not secrets.compare_digest(request.form.get("_csrf", ""), session.get("_csrf", "x")):
             abort(400, "Invalid or missing CSRF token.")
 
+def epoch():
+    """Current time in seconds. A function of its own, so tests can move the clock."""
+    return time.time()
+
+
+# Session time limits (NIST SP 800-63B, OWASP Session Management Cheat Sheet):
+# signed out after 30 minutes without activity, and 12 hours after signing in even when active.
+SESSION_IDLE_SECONDS = 30 * 60
+SESSION_MAX_SECONDS = 12 * 60 * 60
 @app.before_request
 def load_user():
     g.doctor = None
@@ -142,6 +151,17 @@ def load_user():
         elif g.doctor["session_version"] != session.get("session_version", 0):
             session.clear()
             g.doctor = None
+        else:
+            now = epoch()
+            # A missing time (session from before this check) counts as expired.
+            idle = now - session.get("last_seen", 0) > SESSION_IDLE_SECONDS
+            too_old = now - session.get("login_at", 0) > SESSION_MAX_SECONDS
+            if idle or too_old:
+                session.clear()
+                g.doctor = None
+                flash("Your session has expired. Please sign in again.", "info")
+            else:
+                session["last_seen"] = now
 
 def login_required(f):
     @wraps(f)
@@ -297,6 +317,7 @@ def login():
             session.clear()
             session["doctor_id"] = d["id"]
             session["session_version"] = d["session_version"] or 0
+            session["login_at"] = session["last_seen"] = epoch()
             nxt = request.args.get("next", "")
             return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("patients"))
     return render_template("login.html", errs=errs)
