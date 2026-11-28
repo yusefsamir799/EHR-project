@@ -48,10 +48,10 @@ limiter = Limiter(
 
 @app.errorhandler(429)
 def ratelimit_handler(e):
-    flash("Too many attempts. Please try again later.", "danger")
+    msg = "Too many attempts. Please try again later."
     if request.path == "/forgot":
-        return render_template("forgot.html"), 429
-    return render_template("login.html"), 429
+        return render_template("forgot.html", errs={"email": msg}), 429     # under the email box
+    return render_template("login.html", errs={"_form": msg}), 429           # above the Sign in button
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS doctors(
@@ -247,7 +247,6 @@ def register():
                 return redirect(url_for("login"))
 
         if errs:
-            for e in errs.values(): flash(e, "danger")
             return render_template("register.html", f=f, suggestion=suggestion, errs=errs)
             
         cur = db().execute(
@@ -281,6 +280,7 @@ def confirm(token):
 @app.route("/login", methods=["GET", "POST"])
 @limiter.limit("5 per minute", key_func=limit_key)
 def login():
+    errs = {}      # field name -> message; login.html prints each one under its field
     if request.method == "POST":
         u, pw = request.form.get("username", "").strip(), request.form.get("password", "")
         d = db().execute("SELECT * FROM doctors WHERE lower(username)=lower(?) OR email=?", (u, u.lower())).fetchone()
@@ -289,16 +289,16 @@ def login():
         valid = check_password_hash(pw_hash, pw)
         
         if not d or not valid:
-            flash("Wrong username or password.", "danger")
+            errs["password"] = "Wrong username or password."
         elif not d["confirmed"]:
-            flash("Please confirm your email address first (check your inbox).", "warning")
+            errs["username"] = "Please confirm your email address first (check your inbox)."
         else:
             session.clear()
             session["doctor_id"] = d["id"]
             session["session_version"] = d["session_version"] or 0
             nxt = request.args.get("next", "")
             return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("patients"))
-    return render_template("login.html")
+    return render_template("login.html", errs=errs)
 
 @app.route("/logout", methods=["POST"])
 def logout():
@@ -322,7 +322,7 @@ def forgot():
                 flash(f'Demo mode (no SMTP configured). Email link: <a href="{link}">{link}</a>', "info")
         flash("If this address is registered, a reset link has been sent.", "info")
         return redirect(url_for("login"))
-    return render_template("forgot.html")
+    return render_template("forgot.html", errs={})
 
 @app.route("/reset/<token>", methods=["GET", "POST"])
 def reset(token):
@@ -330,19 +330,20 @@ def reset(token):
     if not r:
         flash("This reset link is invalid or expired.", "danger")
         return redirect(url_for("forgot"))
+    errs = {}
     if request.method == "POST":
         pw, pw2 = request.form.get("password", ""), request.form.get("password2", "")
         prob = password_problems(pw)
-        if prob or pw != pw2:
-            flash(("Password needs " + ", ".join(prob) + ".") if prob else "Passwords do not match.", "danger")
-        else:
+        if prob: errs["password"] = "Password needs " + ", ".join(prob) + "."
+        if pw != pw2: errs["password2"] = "Passwords do not match."
+        if not errs:
             db().execute("UPDATE doctors SET password_hash=?, session_version = session_version + 1 WHERE id=?", 
                          (generate_password_hash(pw), r["doctor_id"]))
             db().execute("DELETE FROM tokens WHERE token=?", (token,))
             db().commit()
             flash("Password updated. Please sign in.", "success")
             return redirect(url_for("login"))
-    return render_template("reset.html", token=token, suggestion=suggest_password())
+    return render_template("reset.html", token=token, suggestion=suggest_password(), errs=errs)
 
 # ------------------------------------------------------------------ EHR CRUD
 ALLERGY_OPTS = ["Penicillin", "Sulfonamides", "NSAIDs", "Latex", "Pollen", "Nuts", "Contrast media"]
@@ -356,41 +357,51 @@ def own_patient_or_404(pid):
     return p
 
 def parse_patient_form(old_image=None):
-    r, errors = request.form, []
+    """Read and validate the patient form.
+
+    Returns (data, errs). errs maps a field name to ONE message (the first problem
+    found for that field); patient_form.html prints it directly under that field.
+    An empty errs means the input is valid.
+    """
+    r, errs = request.form, {}
+
+    def bad(field, msg):
+        errs.setdefault(field, msg)
+
     d = {k: r.get(k, "").strip() for k in
          ("first_name", "last_name", "dob", "gender", "phone", "insurance_no", "medical_history", "medications",
           "lab_results", "billing_info", "billing_status", "image_caption", "weight_kg", "height_cm", "bp_sys", "bp_dia", "heart_rate")}
-    
+
     for k, max_len in [("first_name", 100), ("last_name", 100), ("phone", 30), ("insurance_no", 30), ("image_caption", 200)]:
         if len(d[k]) > max_len:
-            errors.append(f"{k.replace('_',' ').title()} is too long (max {max_len}).")
-            
+            bad(k, f"{k.replace('_',' ').title()} is too long (max {max_len}).")
+
     for k in ("medical_history", "medications", "lab_results", "billing_info"):
         if len(d[k]) > 2000:
-            errors.append(f"{k.replace('_',' ').title()} is too long (max 2000).")
+            bad(k, f"{k.replace('_',' ').title()} is too long (max 2000).")
 
-    if not d["first_name"]: errors.append("First name is required.")
-    if not d["last_name"]: errors.append("Last name is required.")
-    
+    if not d["first_name"]: bad("first_name", "First name is required.")
+    if not d["last_name"]: bad("last_name", "Last name is required.")
+
     if d["phone"] and not re.fullmatch(r"^[0-9\+\-\(\) ]+$", d["phone"]):
-        errors.append("Phone number contains invalid characters.")
-        
+        bad("phone", "Phone number contains invalid characters.")
+
     try:
         dob_date = datetime.strptime(d["dob"], "%Y-%m-%d")
-        if dob_date > datetime.now(): 
-            errors.append("Date of birth cannot be in the future.")
+        if dob_date > datetime.now():
+            bad("dob", "Date of birth cannot be in the future.")
         elif dob_date.year < 1900:
-            errors.append("Date of birth cannot be before 1900.")
+            bad("dob", "Date of birth cannot be before 1900.")
     except ValueError:
-        errors.append("Date of birth is required (YYYY-MM-DD).")
-        
-    if d["gender"] not in GENDERS: errors.append("Please choose a gender.")
-    
+        bad("dob", "Date of birth is required (YYYY-MM-DD).")
+
+    if d["gender"] not in GENDERS: bad("gender", "Please choose a gender.")
+
     if not d["billing_status"]:
         d["billing_status"] = "open"
     elif d["billing_status"] not in ("open", "paid", "insurance"):
-        errors.append("Invalid billing status.")
-        
+        bad("billing_status", "Invalid billing status.")
+
     def validate_num(field, display_name, lo, hi, is_int=False):
         val_str = d[field]
         if not val_str:
@@ -406,8 +417,8 @@ def parse_patient_form(old_image=None):
                 raise ValueError()
             return int(x) if is_int else x
         except ValueError:
-            errors.append(f"{display_name}: {val_str} is not valid.")
-            return val_str 
+            bad(field, f"{display_name}: {val_str} is not valid.")
+            return val_str      # keep what was typed, so the form shows it again and it can be corrected
 
     d["weight_kg"] = validate_num("weight_kg", "Weight (kg)", 0.3, 500)
     d["height_cm"] = validate_num("height_cm", "Height (cm)", 20, 260)
@@ -417,30 +428,32 @@ def parse_patient_form(old_image=None):
 
     sys_provided = bool(d.get("bp_sys"))
     dia_provided = bool(d.get("bp_dia"))
-    
+
     if sys_provided != dia_provided:
-        errors.append("Both blood pressure values must be provided.")
+        # the message goes under the box that is still EMPTY
+        bad("bp_dia" if sys_provided else "bp_sys", "Both blood pressure values must be provided.")
     elif sys_provided and dia_provided:
         if isinstance(d["bp_sys"], int) and isinstance(d["bp_dia"], int):
             if d["bp_sys"] <= d["bp_dia"]:
-                errors.append("Systolic BP must be higher than Diastolic BP.")
+                bad("bp_sys", "Systolic BP must be higher than Diastolic BP.")
 
     d["allergies"] = ",".join(a for a in r.getlist("allergies") if a in ALLERGY_OPTS)
     d["immunizations"] = ",".join(a for a in r.getlist("immunizations") if a in IMMUNIZATION_OPTS)
-    
+
+    # Default = keep the current image. (Before, a rejected file type returned without this key
+    # and the routes crashed with KeyError: 'image_file' -> HTTP 500.)
+    d["image_file"] = old_image
     img_file = request.files.get("image")
     if img_file and img_file.filename:
         ext = img_file.filename.rsplit(".", 1)[-1].lower()
         if ext not in ALLOWED_IMG:
-            errors.append("Image must be PNG, JPG, GIF or WEBP.")
+            bad("image", "Image must be PNG, JPG, GIF or WEBP.")
         else:
             name = f"{uuid.uuid4().hex}.{ext}"
             img_file.save(os.path.join(app.config["UPLOAD_DIR"], secure_filename(name)))
             d["image_file"] = name
-    else:
-        d["image_file"] = old_image
 
-    return d, errors
+    return d, errs
 
 COLS = ["first_name","last_name","dob","gender","phone","insurance_no","medical_history","medications","allergies",
         "immunizations","lab_results","weight_kg","height_cm","bp_sys","bp_dia","heart_rate","billing_info",
@@ -475,20 +488,19 @@ def patients():
 @login_required
 def patient_create():
     if request.method == "POST":
-        d, errors = parse_patient_form()
-        if errors:
+        d, errs = parse_patient_form()
+        if errs:
             if d["image_file"]:                                                         
                 try: os.remove(os.path.join(app.config["UPLOAD_DIR"], d["image_file"]))    
                 except OSError: pass                                                    
             d["image_file"] = None                                                      
-            for e in errors: flash(e, "danger")
-            return render_template("patient_form.html", p=d, mode="new", A=ALLERGY_OPTS, I=IMMUNIZATION_OPTS, G=GENDERS)
+            return render_template("patient_form.html", p=d, mode="new", A=ALLERGY_OPTS, I=IMMUNIZATION_OPTS, G=GENDERS, errs=errs)
         db().execute(f"INSERT INTO patients(doctor_id,{','.join(COLS)},created_at,updated_at) VALUES(?,{','.join('?'*len(COLS))},?,?)",
                      [g.doctor["id"]] + [d.get(c) for c in COLS] + [now(), now()])
         db().commit()
         flash("Patient record created.", "success")
         return redirect(url_for("patients"))
-    return render_template("patient_form.html", p={}, mode="new", A=ALLERGY_OPTS, I=IMMUNIZATION_OPTS, G=GENDERS)
+    return render_template("patient_form.html", p={}, mode="new", A=ALLERGY_OPTS, I=IMMUNIZATION_OPTS, G=GENDERS, errs={})
 
 @app.route("/patients/<int:pid>")
 @login_required
@@ -500,20 +512,19 @@ def patient_view(pid):
 def patient_edit(pid):
     old = own_patient_or_404(pid)
     if request.method == "POST":
-        d, errors = parse_patient_form(old["image_file"])
+        d, errs = parse_patient_form(old["image_file"])
          
         img_file = request.files.get("image")
         if request.form.get("remove_image") and (not img_file or not img_file.filename):
             d["image_file"] = None
             
-        if errors:
+        if errs:
             if d["image_file"] and d["image_file"] != old["image_file"]:          
                 try: os.remove(os.path.join(app.config["UPLOAD_DIR"], d["image_file"]))  
                 except OSError: pass                                              
             d["image_file"] = old["image_file"]                                   
-            for e in errors: flash(e, "danger")
             d["id"] = pid
-            return render_template("patient_form.html", p=d, mode="edit", A=ALLERGY_OPTS, I=IMMUNIZATION_OPTS, G=GENDERS)
+            return render_template("patient_form.html", p=d, mode="edit", A=ALLERGY_OPTS, I=IMMUNIZATION_OPTS, G=GENDERS, errs=errs)
             
         db().execute(f"UPDATE patients SET {','.join(c+'=?' for c in COLS)}, updated_at=? WHERE id=? AND doctor_id=?",
                      [d.get(c) for c in COLS] + [now(), pid, g.doctor["id"]])
@@ -523,7 +534,7 @@ def patient_edit(pid):
             except OSError: pass                                            
         flash("Patient record updated.", "success")
         return redirect(url_for("patient_view", pid=pid))
-    return render_template("patient_form.html", p=dict(old), mode="edit", A=ALLERGY_OPTS, I=IMMUNIZATION_OPTS, G=GENDERS)
+    return render_template("patient_form.html", p=dict(old), mode="edit", A=ALLERGY_OPTS, I=IMMUNIZATION_OPTS, G=GENDERS, errs={})
 
 @app.route("/patients/<int:pid>/delete", methods=["POST"])
 @login_required
@@ -571,18 +582,22 @@ app.jinja_env.globals["sus_grade"] = sus_grade
 @app.route("/sus", methods=["GET", "POST"])
 def sus():
     if request.method == "POST":
-        try:
-            a = [int(request.form[f"q{i}"]) for i in range(1, 11)]
-            assert all(1 <= x <= 5 for x in a)
-        except Exception:
-            flash("Please answer all 10 questions.", "danger")
-            return render_template("sus.html", items=SUS_ITEMS)
+        a, errs = [], {}
+        for i in range(1, 11):                  # check every question, so each open one gets its own message
+            try:
+                v = int(request.form[f"q{i}"])
+                assert 1 <= v <= 5
+                a.append(v)
+            except Exception:
+                errs[f"q{i}"] = "Please choose a rating from 1 to 5."
+        if errs:
+            return render_template("sus.html", items=SUS_ITEMS, errs=errs, f=request.form)   # f: keeps the answers already given
         db().execute("INSERT INTO sus_responses(participant,q1,q2,q3,q4,q5,q6,q7,q8,q9,q10,score,comment,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                      [request.form.get("participant", "").strip()[:60]] + a + [sus_score(a), request.form.get("comment", "").strip()[:1000], now()])
         db().commit()
         flash("Thank you! Your answers were saved.", "success")
         return redirect(url_for("sus_results"))
-    return render_template("sus.html", items=SUS_ITEMS)
+    return render_template("sus.html", items=SUS_ITEMS, errs={}, f={})
 
 @app.route("/sus/results")
 def sus_results():
