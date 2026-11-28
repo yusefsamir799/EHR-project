@@ -4,7 +4,7 @@
 {% block content %}
 <div class="container py-4" style="max-width:820px">
   <h1>Usability survey</h1>
-  <p class="prose">Please try the application first, then rate each statement from <strong>1 (strongly disagree)</strong> to <strong>5 (strongly agree)</strong>. This is the System Usability Scale (SUS). It takes about two minutes and is anonymous.</p>
+  <p class="prose">Please try the application first, then rate each statement from <strong>1 (strongly disagree)</strong> to <strong>5 (strongly agree)</strong>. This is the System Usability Scale (SUS). It takes about two minutes.</p>
   <form method="post" class="panel" novalidate data-validate><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
     <div class="mb-3"><label class="form-label" for="participant">Your name or initials (optional)</label><input class="form-control" id="participant" name="participant" maxlength="60" value="{{ f.get('participant', '') }}"></div>
     {% for t in items %}{% set n = loop.index %}
