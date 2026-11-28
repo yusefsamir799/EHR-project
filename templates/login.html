@@ -7,7 +7,7 @@
 <form method="post" novalidate data-validate>
   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
   <div class="mb-3"><label class="form-label" for="username">Username or email</label><input class="form-control{{ inv(errs, 'username') }}" id="username" name="username" value="{{ request.form.get('username', '') }}" autocomplete="username" required autofocus>{{ fb(errs, 'username', 'Enter your username or email.') }}</div>
-  <div class="mb-3"><label class="form-label" for="password">Password</label><input class="form-control{{ inv(errs, 'password') }}" type="password" id="password-l" name="password" autocomplete="current-password" required>{{ fb(errs, 'password', 'Enter your password.') }}</div>
+  <div class="mb-3"><label class="form-label" for="password-l">Password</label><input class="form-control{{ inv(errs, 'password') }}" type="password" id="password-l" name="password" autocomplete="current-password" required>{{ fb(errs, 'password', 'Enter your password.') }}</div>
   {{ form_error(errs) }}
   <button class="btn btn-primary w-100">Sign in</button>
 </form>
