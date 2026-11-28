@@ -324,18 +324,24 @@ Details, including the vulnerabilities found, their fixes and how they were test
 - **No user enumeration on forgot password:** the page shows the same message
   ("If this address is registered, a reset link has been sent.") whether or not the email belongs to an account.
   Otherwise anyone could find out which doctors have an account by trying email addresses.
+- **Rate limiting on login and forgot password:** at most 5 sign-in or reset requests (POST) per minute for each
+  combination of IP address and username or email (Flask-Limiter). Opening the pages is not limited. Above the limit the
+  page shows "Too many attempts. Please try again later."
+- **Sessions end after a password reset:** a reset increases the doctor's `session_version`, so every older session is signed out.
+- **Registration with an email that is already in use** shows the same message as a new registration
+  ("An email was sent to ...") and the owner of the address gets a notice by email.
 - SMTP credentials are kept in environment variables, never in the code or the repository.
 
 **Known limitations**
 - Demo-mode links are shown only to the local computer. Behind a reverse proxy every request looks local,
   so a deployed system must always configure SMTP.
-- No rate limiting on login (unlimited password attempts).
-- Registration reveals whether a username or email is already in use (common trade-off, see docs/SECURITY.md).
+- Rate limiting is kept in memory (`memory://`): the counters reset when the server restarts and are not shared between
+  several server processes. A production system would use a shared store such as Redis.
+- Registration reveals whether a username is already in use (common trade-off, see docs/SECURITY.md). An email that is already in use is not revealed.
 - The SUS results page is public.
-- Sessions are not invalidated after a password reset.
 - If deleting an image file fails after its patient was deleted, the file stays as an orphan. It is never shown;
   the orphan check in docs/TESTING.md (6.6) lists such files. A production system would clean them up automatically.
 - Patients are deleted permanently. A production EHR would keep records (soft delete) because of legal retention
   periods (in Germany at least 10 years, § 630f BGB).
 
-For real use: HTTPS, rate limiting, audit logs, and real SMTP only. Use fictional patient data only.
+For real use: HTTPS, a shared rate-limit store, audit logs, and real SMTP only. Use fictional patient data only.
