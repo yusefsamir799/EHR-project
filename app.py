@@ -4,7 +4,7 @@ Backend: Python + Flask + SQLite.  Frontend: HTML5, CSS3, Bootstrap 5, flatpickr
 BASE = os.path.abspath(os.path.dirname(__file__))
 app = Flask(__name__)
 """
-import os, re, secrets, smtplib, sqlite3, uuid, threading, math
+import os, re, secrets, smtplib, sqlite3, uuid, threading, math,time 
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 from functools import wraps
@@ -141,6 +141,15 @@ def csrf_protect():
         if not secrets.compare_digest(request.form.get("_csrf", ""), session.get("_csrf", "x")):
             abort(400, "Invalid or missing CSRF token.")
 
+def epoch():
+    """Current time in seconds. A function of its own, so tests can move the clock."""
+    return time.time()
+
+
+# Session time limits (NIST SP 800-63B, OWASP Session Management Cheat Sheet):
+# signed out after 30 minutes without activity, and 12 hours after signing in even when active.
+SESSION_IDLE_SECONDS = 30 * 60
+SESSION_MAX_SECONDS = 12 * 60 * 60
 @app.before_request
 def load_user():
     g.doctor = None
@@ -151,6 +160,17 @@ def load_user():
         elif g.doctor["session_version"] != session.get("session_version", 0):
             session.clear()
             g.doctor = None
+        else:
+            now = epoch()
+            # A missing time (session from before this check) counts as expired.
+            idle = now - session.get("last_seen", 0) > SESSION_IDLE_SECONDS
+            too_old = now - session.get("login_at", 0) > SESSION_MAX_SECONDS
+            if idle or too_old:
+                session.clear()
+                g.doctor = None
+                flash("Your session has expired. Please sign in again.", "info")
+            else:
+                session["last_seen"] = now
 
 def login_required(f):
     @wraps(f)
@@ -306,6 +326,7 @@ def login():
             session.clear()
             session["doctor_id"] = d["id"]
             session["session_version"] = d["session_version"] or 0
+            session["login_at"] = session["last_seen"] = epoch()
             nxt = request.args.get("next", "")
             return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("patients"))
     return render_template("login.html", errs=errs)
@@ -365,6 +386,18 @@ def own_patient_or_404(pid):
     if p is None:
         abort(404)
     return p
+
+# Limits for vital signs: (lowest, highest) physically possible value, not normal values.
+# Used by the server check in parse_patient_form() and by the patient form (min/max), so
+# browser and server always use the same limits.
+VITAL_LIMITS = {
+    "weight_kg": (0.3, 500),
+    "height_cm": (20, 260),
+    "bp_sys": (40, 300),
+    "bp_dia": (20, 200),
+    "heart_rate": (20, 300),
+}
+app.jinja_env.globals["VITAL_LIMITS"] = VITAL_LIMITS
 
 def parse_patient_form(old_image=None):
     """Read and validate the patient form.
@@ -430,11 +463,11 @@ def parse_patient_form(old_image=None):
             bad(field, f"{display_name}: {val_str} is not valid.")
             return val_str      # keep what was typed, so the form shows it again and it can be corrected
 
-    d["weight_kg"] = validate_num("weight_kg", "Weight (kg)", 0.3, 500)
-    d["height_cm"] = validate_num("height_cm", "Height (cm)", 20, 260)
-    d["bp_sys"] = validate_num("bp_sys", "Systolic BP", 40, 300, is_int=True)
-    d["bp_dia"] = validate_num("bp_dia", "Diastolic BP", 20, 200, is_int=True)
-    d["heart_rate"] = validate_num("heart_rate", "Heart rate (bpm)", 20, 300, is_int=True)
+    d["weight_kg"] = validate_num("weight_kg", "Weight (kg)", *VITAL_LIMITS["weight_kg"])
+    d["height_cm"] = validate_num("height_cm", "Height (cm)", *VITAL_LIMITS["height_cm"])
+    d["bp_sys"] = validate_num("bp_sys", "Systolic BP", *VITAL_LIMITS["bp_sys"], is_int=True)
+    d["bp_dia"] = validate_num("bp_dia", "Diastolic BP", *VITAL_LIMITS["bp_dia"], is_int=True)
+    d["heart_rate"] = validate_num("heart_rate", "Heart rate (bpm)", *VITAL_LIMITS["heart_rate"], is_int=True)
 
     sys_provided = bool(d.get("bp_sys"))
     dia_provided = bool(d.get("bp_dia"))

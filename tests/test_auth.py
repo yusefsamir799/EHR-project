@@ -4,6 +4,8 @@ Run:  python -m pytest tests/test_auth.py -v
 """
 import re
 import sqlite3
+import pytest
+
 
 from werkzeug.security import generate_password_hash
 
@@ -184,3 +186,71 @@ def test_secret_key_is_random_when_not_set():
 
 def test_app_does_not_use_the_public_default_secret_key():
     assert ehr.app.config["SECRET_KEY"] != PUBLIC_DEFAULT
+
+# ------------------------------------------------------------------ SESSION TIME LIMITS
+# Signed out after 30 minutes without activity (idle) and 12 hours after signing in (absolute),
+# following NIST SP 800-63B and OWASP. The tests move a fake clock (ehr.epoch) instead of waiting.
+MIN = 60
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """A clock the test can move forward: clock.now += 31 * MIN."""
+    class Clock:
+        now = 1_000_000.0
+    c = Clock()
+    monkeypatch.setattr(ehr, "epoch", lambda: c.now)
+    return c
+
+
+def signed_in(app, clock):
+    """Sign in through the real login form, at the current fake time."""
+    make_doctor(app, "timer")
+    c = anon_client(app)
+    r = c.post("/login", data={"_csrf": CSRF, "username": "timer", "password": "x"})
+    assert r.status_code == 302 and "/patients" in r.headers["Location"]
+    return c
+
+
+def is_signed_in(c):
+    return c.get("/patients").status_code == 200
+
+
+def test_session_stays_open_within_idle_limit(app, clock):
+    c = signed_in(app, clock)
+    clock.now += 29 * MIN
+    assert is_signed_in(c)
+
+
+def test_session_ends_after_idle_limit(app, clock):
+    c = signed_in(app, clock)
+    clock.now += 31 * MIN
+    r = c.get("/patients", follow_redirects=True)
+    assert "/login" in r.request.path
+    assert "Your session has expired" in r.get_data(as_text=True)
+
+
+def test_activity_keeps_the_session_open(app, clock):
+    c = signed_in(app, clock)
+    for _ in range(6):                 # active every 20 minutes for 2 hours
+        clock.now += 20 * MIN
+        assert is_signed_in(c)
+
+
+def test_session_ends_after_absolute_limit_even_when_active(app, clock):
+    c = signed_in(app, clock)
+    for _ in range(36):                # active every 20 minutes for 12 hours
+        clock.now += 20 * MIN
+        is_signed_in(c)
+    clock.now += 20 * MIN              # 12 h 20 min after signing in
+    assert not is_signed_in(c)
+
+
+def test_session_without_login_time_is_not_accepted(app, clock):
+    """A session from before this change (no login time) must not stay open forever."""
+    make_doctor(app, "old")
+    c = app.test_client()
+    with c.session_transaction() as s:
+        s["doctor_id"] = 1
+        s["_csrf"] = CSRF
+    assert not is_signed_in(c)    

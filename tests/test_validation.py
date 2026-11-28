@@ -5,10 +5,13 @@ but it must NOT reject values that are abnormal yet real (a hypertensive
 crisis of 230/130 is a real reading that a doctor has to be able to save).
 So every rule has a "rejected" test and a "still accepted" boundary test.
 """
+import re
+
 import pytest
 
-from test_crud import app, doc_a, create_patient, rows  # noqa: F401  (fixtures)
+import app as ehr
 
+from test_crud import app, doc_a, create_patient, rows  # noqa: F401  (fixtures)
 
 def saved(app):
     return len(rows(app, "SELECT id FROM patients"))
@@ -77,3 +80,34 @@ def test_typed_vital_signs_are_kept_after_an_error(app, doc_a):
     assert 'value="170.0"' in html   # correct values are not lost (height is a decimal)
     assert 'value="120"' in html
     assert 'value="80"' in html
+
+# --------------------------------------------- browser limits for vital signs (task 25)
+# The form gives the browser the same limits the server uses (VITAL_LIMITS in app.py).
+# The browser check is only a convenience: it can be bypassed, so the server check stays.
+def field_tag(html, name):
+    return re.search(rf'<input[^>]*name="{name}"[^>]*>', html).group(0)
+
+
+@pytest.mark.parametrize("field", ["weight_kg", "height_cm", "bp_sys", "bp_dia", "heart_rate"])
+def test_vital_field_has_browser_limits(app, doc_a, field):
+    tag = field_tag(doc_a.get("/patients/new").get_data(as_text=True), field)
+    lo, hi = ehr.VITAL_LIMITS[field]
+    assert 'type="number"' in tag
+    assert f'min="{lo}"' in tag and f'max="{hi}"' in tag
+
+
+@pytest.mark.parametrize("field", ["bp_sys", "bp_dia", "heart_rate"])
+def test_whole_number_fields_use_step_1(app, doc_a, field):
+    assert 'step="1"' in field_tag(doc_a.get("/patients/new").get_data(as_text=True), field)
+
+
+@pytest.mark.parametrize("field", ["weight_kg", "height_cm"])
+def test_decimal_fields_accept_any_decimals(app, doc_a, field):
+    # step="any": a stored value like 72.55 must not block saving an unrelated edit
+    assert 'step="any"' in field_tag(doc_a.get("/patients/new").get_data(as_text=True), field)
+
+
+def test_vital_fields_have_a_browser_message(app, doc_a):
+    html = doc_a.get("/patients/new").get_data(as_text=True)
+    for lo, hi in ehr.VITAL_LIMITS.values():
+        assert f"between {lo} and {hi}" in html    
