@@ -1,8 +1,12 @@
 /* Small, plain JavaScript. Only external lib: flatpickr (date picker). */
 document.addEventListener("DOMContentLoaded", () => {
   // date pickers
-  document.querySelectorAll("input.datepick").forEach(el =>
-    flatpickr(el, {dateFormat: "Y-m-d", altInput: true, altFormat: "d F Y", maxDate: "today", allowInput: false}));
+  document.querySelectorAll("input.datepick").forEach(el => {
+    const fp = flatpickr(el, {dateFormat: "Y-m-d", altInput: true, altFormat: "d F Y", maxDate: "today", allowInput: false});
+    // point the label at the visible date field, not the hidden original
+    const label = el.id ? document.querySelector('label[for="' + el.id + '"]') : null;
+    if (label && fp.altInput) { fp.altInput.id = el.id + "_display"; label.setAttribute("for", fp.altInput.id); }
+  });
 
   // password strength meter + rule checklist
   const pw = document.getElementById("password");
