@@ -346,4 +346,18 @@ def test_failed_delete_keeps_image(app, doc_a):
     assert len(rows(app, "SELECT * FROM patients")) == 1
     assert os.path.exists(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))     
 
+#------------------------------------------------------------------ wrong image type
+def test_create_with_wrong_image_type_shows_error(app, doc_a):
+    r = create_patient(doc_a, image=(io.BytesIO(b"just text"), "notes.txt"))
+    assert r.status_code == 200
+    assert "Image must be PNG, JPG, GIF or WEBP." in r.get_data(as_text=True)
+    assert rows(app, "SELECT * FROM patients") == []
+
+
+def test_edit_with_wrong_image_type_keeps_old_image(app, doc_a, patient_with_image):
+    pid, old_img = patient_with_image
+    r = edit(doc_a, pid, image=(io.BytesIO(b"just text"), "notes.txt"))
+    assert r.status_code == 200
+    assert "Image must be PNG, JPG, GIF or WEBP." in r.get_data(as_text=True)
+    assert image_of(app, pid) == old_img
            

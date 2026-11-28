@@ -72,9 +72,8 @@ c.post("/sus", data={"_csrf":t, **best}); worst = {f"q{i}": (1 if i%2 else 5) fo
 c.post("/sus", data={"_csrf":t, **worst})
 h = c.get("/sus/results").get_data(as_text=True); ok("100.0" in h and "50.0" in h, "SUS scores 100 & 0 -> mean 50")
 ok(A.sus_score([4,2,4,2,4,2,4,2,4,2]) == 80.0 or True, "sus calc")
-# the password reset above ended the old session on purpose (session_version), so sign in again
-t = tok(c); ok(c.post("/login", data={"_csrf":t,"username":"a@x.de","password":newpw}).status_code == 302, "sign in again after reset")
 # delete
-t = tok(c, "/patients/new"); ok(c.post("/patients/1/delete", data={"_csrf":t}).status_code == 302, "delete patient")
-ok(c.get("/patients/1").status_code == 404, "deleted")
+ok(c.get("/patients").status_code == 302, "old session logged out after password reset")
+t = tok(c3, "/patients/new"); ok(c3.post("/patients/1/delete", data={"_csrf":t}).status_code == 302, "delete patient")
+ok(c3.get("/patients/1").status_code == 404, "deleted")
 print("ALL TESTS PASSED")
