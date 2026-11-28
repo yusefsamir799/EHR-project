@@ -123,7 +123,9 @@ hash check runs, which is deterministic.
 
 Security requirements are tested like functional requirements: access control between doctors, CSRF
 protection, login required, delete only via POST, account enumeration through messages, page content and
-timing. The test cases follow the OWASP Web Security Testing Guide. Details: `docs/SECURITY.md`.
+timing, forged session cookies. The test cases follow the OWASP Web Security Testing Guide. Details: `docs/SECURITY.md`.
+Some security tests simulate the attack itself (for example a forged cookie, `TESTING.md` 6.10), and check it
+succeeds on the old code and fails on the fixed code.
 
 ### 2.10 Coverage analysis
 
@@ -277,6 +279,9 @@ Each table lists the idea of the test and the technique it uses (section 2).
 | `test_activity_keeps_the_session_open` | A request every 20 minutes for 2 hours keeps the session open | Fake clock, guard against over-correction |
 | `test_session_ends_after_absolute_limit_even_when_active` | Even when active, the session ends 12 hours after signing in | Fake clock, security |
 | `test_session_without_login_time_is_not_accepted` | A session without login times (from before the change) is not accepted | Security, negative |
+| `test_secret_key_from_environment_is_used` | A set `SECRET_KEY` is used unchanged | Positive, fake environment |
+| `test_secret_key_is_random_when_not_set` | Without the variable: a long key, not the public text, different at every start | Security, fake environment |
+| `test_app_does_not_use_the_public_default_secret_key` | The running app does not use `dev-only-change-me` | Security, regression |
 
 ### 5.3 Patient data validation (`tests/test_validation.py`)
 
@@ -496,6 +501,26 @@ The automatic tests use a fake clock. To see the real behaviour without waiting 
 3. Sign in again and click a link every 30 seconds for a few minutes: the session stays open.
 4. Set the value back to `30 * 60` and restart the app.
 
+### 6.10 Secret key: forged cookie and restarts
+
+1. **Forged cookie (attack simulation).** Create a cookie signed with the public key:
+
+   ```powershell
+   @'
+   from flask import Flask
+   from flask.sessions import SecureCookieSessionInterface
+   attacker = Flask("attacker")
+   attacker.secret_key = "dev-only-change-me"
+   signer = SecureCookieSessionInterface().get_signing_serializer(attacker)
+   print(signer.dumps({"doctor_id": 1, "session_version": 0}))
+   '@ | python -
+   ```
+
+   Without signing in, set the browser cookie `session` to the printed value (developer tools, Application,
+   Cookies) and open `/patients`. Old code: the patient list of doctor 1 opens. Fixed code: the login page opens.
+2. **Restart without `SECRET_KEY`:** sign in, restart the app, reload: the login page opens (new key).
+3. **Restart with `SECRET_KEY` set** in the terminal: sign in, restart in the same terminal, reload: still signed in.
+
 ## 7. Bugs found and fixed
 
 | # | Bug | Root cause | Found by | Test(s) | Pull request |
@@ -518,6 +543,7 @@ The automatic tests use a fake clock. To see the real behaviour without waiting 
 | 16 | Registration still revealed whether an email is registered: "An email was sent to ..." for a new email, "Check your inbox to confirm your account" for an existing one | Different messages in the two branches | Code review of PR #17 | `test_register_same_message_for_new_and_existing_email` | #20 |
 | 17 | Sessions created before the `session_version` update were not logged out by a password reset | The check was skipped when the session had no `session_version` | Code review | `test_reset_logs_out_session_without_version` | #20 |
 | 18 | The end-to-end script was not run by pytest and hid bug 13 | Renamed to `manual_test_ehr.py` in PR #17 | Code review of PR #17 | `tests/test_ehr.py` | #20 |
+| 19 | The session cookie was signed with the public key `dev-only-change-me` when `SECRET_KEY` was not set, so anyone could forge a session and sign in as any doctor without a password | Default value written in the code | Code review | `test_secret_key_*`, `test_app_does_not_use_the_public_default_secret_key`, manual test 6.10 | #27 |
 
 Bugs 2 and 4 were found by searching for the same pattern as an earlier bug elsewhere in the code.
 This is a standard practice after any fix: a cause found once often exists in similar code.

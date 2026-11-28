@@ -24,6 +24,7 @@ A short summary is in the Security notes section of the README.
 | Login and forgot password | Rate limiting: 5 attempts (POST) per minute per IP address and username or email | Implemented, see section 3.4 |
 | Password reset | Older sessions are signed out after a reset (`session_version`) | Implemented |
 | Session time limits | Signed out after 30 minutes without activity and 12 hours after signing in | Implemented, see section 5 |
+| Secret key | The key that signs the session cookie comes from the environment or is generated randomly at every start; the public default key is no longer used | Fixed, see section 6 |
 
 ---
 
@@ -539,7 +540,7 @@ sessions with both times, like a real sign-in; without that, every test using it
 - **No warning before the session ends.** NIST allows an alert before termination; a doctor typing a long entry
   for more than 30 minutes without saving loses the unsaved input. A warning dialog would need JavaScript.
 - **The protection depends on a secret `SECRET_KEY`.** With the public default key, a session cookie with any
-  times could be forged. The key must be set on every real server (open finding in `FIXES.md`, section 5).
+  times could be forged. The key must be set on every real server (fixed, see section 6).
 - **The limits are the same for every user and device.** Shorter limits for shared workstations would need a
   setting per device or role.
 - **The session is stored only in the browser cookie.** An expired cookie can stay in the browser, but the server
@@ -547,7 +548,87 @@ sessions with both times, like a real sign-in; without that, every test using it
 
 ---
 
-## 6. References (all sections)
+## 6. Secret key for signed session cookies
+
+### 6.1 What the secret key is and how it works
+
+Flask keeps the session (who is signed in, `session_version`, the session times, the CSRF token) in a cookie in
+the browser, not on the server. To stop the browser from changing it, Flask **signs** the cookie: it calculates a
+signature (an HMAC) from the cookie content and `SECRET_KEY`, and appends it. On every request, Flask recalculates
+the signature; if the content was changed, the signatures do not match and the cookie is discarded.
+
+- The content is **signed, not encrypted**: anyone can read it (it is only encoded), but nobody can change it
+  without the key. The session therefore holds no secrets, only identifiers and times.
+- The protection rests entirely on the key being **secret**. Whoever knows the key can create a valid cookie
+  with any content.
+
+### 6.2 Security gap
+
+`app.py` used `os.environ.get("SECRET_KEY", "dev-only-change-me")`. When the variable was not set (the normal
+case for every team member and for the demo), the key was the text `dev-only-change-me`, which is in the public
+code. An attacker could therefore sign their own cookie, for example `{"doctor_id": 1, "session_version": 0}`,
+and be signed in as that doctor **without a password**. The same applies to every security feature stored in
+the session: the session time limits (section 5) and the logout after a password reset (`session_version`)
+could be bypassed with forged values.
+
+### 6.3 Why it matters in healthcare
+
+A forged session gives full access to a doctor's patient records: read, change, delete. This is unauthorised
+access to special-category data (GDPR Articles 9 and 32). Unlike a guessed password, it needs no interaction with
+the victim and leaves no failed login attempts. Keeping secrets out of the source code is a basic requirement of
+OWASP and of ISO 27799 (cryptographic key management).
+
+### 6.4 Industry practice
+
+- **Never put a real key in the code or the repository.** Flask's documentation asks for a long random key,
+  generated for example with `secrets.token_hex()`.
+- **Production servers set the key in the environment** (or a secrets manager), outside the code, so it survives
+  restarts and can be changed without changing the code.
+- **Without a configured key, fail safe:** use a random key rather than a known one.
+
+### 6.5 Applied fix
+
+| Part | Where | What it does |
+|---|---|---|
+| Key choice | `secret_key_from(environ)` | Returns `SECRET_KEY` from the environment if set; otherwise a new random key (`secrets.token_hex(32)`, 64 hexadecimal characters) |
+| Configuration | `app.config` | `SECRET_KEY=secret_key_from(os.environ)` |
+
+Design decisions:
+
+- **Two approaches were compared**: a new random key at every start, and a random key saved in a local file so it
+  survives restarts. The team chose the first: it is simpler, there is no file that holds a secret, and it is
+  equally secure. Trade-off: without the environment variable, every restart of the app signs everyone out.
+- **The environment variable wins.** A real server sets `SECRET_KEY`, so sessions survive restarts there.
+- **The function receives the environment as a parameter**, so tests can pass a fake environment.
+
+### 6.6 Testing approach
+
+| Test | Idea | Before fix | After fix |
+|---|---|---|---|
+| `test_secret_key_from_environment_is_used` | A set `SECRET_KEY` is used unchanged | Fail (no function) | Pass |
+| `test_secret_key_is_random_when_not_set` | Without the variable, the key is long, not the public text, and different at every start | Fail (no function) | Pass |
+| `test_app_does_not_use_the_public_default_secret_key` | The running app does not use `dev-only-change-me` | Fail (it did) | Pass |
+
+All three were written first and failed; the last one showed the gap directly
+(`assert 'dev-only-change-me' != 'dev-only-change-me'`).
+
+**Attack simulation (manual, `TESTING.md` 6.10):** a cookie signed with the public key, containing only a doctor id,
+was placed in the browser. With the old code the patient list of that doctor opened without a password; with the
+fix the browser is sent to the login page.
+
+### 6.7 Remaining risks
+
+- **A restart signs everyone out** when `SECRET_KEY` is not set (accepted trade-off, see 6.5).
+- **The cookie content is readable.** It must never hold secrets or patient data; today it holds only identifiers,
+  times and the CSRF token.
+- **Several server processes** would each generate a different key. A deployment with more than one process must
+  set `SECRET_KEY`.
+- **Old cookies** signed with the public key: still valid in the history of anyone who saw the code, but rejected by
+  the fixed app.
+
+---
+
+## 7. References (all sections)
 
 - OWASP Web Security Testing Guide, Testing for Account Enumeration and Guessable User Account:
   https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/03-Identity_Management_Testing/04-Testing_for_Account_Enumeration_and_Guessable_User_Account
@@ -559,3 +640,5 @@ sessions with both times, like a real sign-in; without that, every test using it
 - NIST SP 800-63B-4, session management (inactivity and overall timeout): https://pages.nist.gov/800-63-4/sp800-63b/session
 - OWASP Session Management Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
 - US HIPAA Security Rule, 45 CFR 164.312(a)(2)(iii), automatic logoff: https://www.law.cornell.edu/cfr/text/45/164.312
+- Flask documentation, configuration: SECRET_KEY: https://flask.palletsprojects.com/en/stable/config/#SECRET_KEY
+- OWASP Secrets Management Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html
