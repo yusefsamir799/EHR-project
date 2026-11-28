@@ -61,7 +61,7 @@ unconfirmed-login test was checked with the correct password and with the two ch
 |---|---|---|---|
 | **Unit tests** | One function in isolation, no database or web request (e.g. `age()`) | pytest | few |
 | **Integration tests** | A route end to end: request, validation, database, files, response | pytest, Flask test client | most |
-| **System / end-to-end tests** | A full user flow through the application | `tests/manual_test_ehr.py`, manual browser tests | few |
+| **System / end-to-end tests** | A full user flow through the application | `tests/test_ehr.py`, manual browser tests | few |
 
 Many fast unit and integration tests and few slow end-to-end tests give fast feedback while still covering
 real use. These levels correspond to unit verification, integration testing and system testing in IEC 62304.
@@ -91,7 +91,7 @@ runs in a few seconds, so it can be run before every commit.
   Tests cannot influence each other, and the real `ehr.db` is never touched.
 - **Independence from the environment:** the tests force demo mode (`SMTP_HOST=""` in the app config), so the
   result does not depend on the terminal. Before this, a test run with the mail settings loaded sent 6 real
-  emails to fake addresses and `tests/manual_test_ehr.py` failed. Verified with an unreachable SMTP server
+  emails to fake addresses and `tests/test_ehr.py` failed. Verified with an unreachable SMTP server
   (`127.0.0.1`, port 1): 6 send attempts before the fix, 0 after.
 - **Checking all storage places:** tests that involve images check both the database row and the file on disk,
   because the bugs found were inconsistencies between the two.
@@ -230,6 +230,8 @@ Each table lists the idea of the test and the technique it uses (section 2).
 | `test_edit_without_new_image_keeps_image` | An edit without touching the image leaves it unchanged | Integration |
 | `test_replace_image_when_old_file_missing` | The old file is already missing on disk: no crash, new image saved | Robustness |
 | `test_edit_without_image_field_does_not_crash` | An edit with "Remove image" and no image field at all (as a script or modified form could send) is saved instead of crashing | Regression (bug 8), negative |
+| `test_create_with_wrong_image_type_shows_error` | A text file as image: the form comes back with the message and nothing is saved | Negative, regression (bug 13) |
+| `test_edit_with_wrong_image_type_keeps_old_image` | A text file as image when editing: message shown and the patient keeps the old image | Negative, regression (bug 13) |
 
 **Delete**
 
@@ -262,6 +264,11 @@ Each table lists the idea of the test and the technique it uses (section 2).
 | `test_login_unknown_user_still_checks_a_password_hash` | The password hash check runs for an unknown user | Security, spy, cause instead of symptom, regression (bug 7) |
 | `test_login_existing_user_checks_password_hash_once` | The check runs exactly once for an existing user, not twice | Guard against over-correction |
 | `test_dummy_hash_uses_same_method_as_real_hashes` | The dummy hash uses the same algorithm and cost as real hashes | Security |
+| `test_rate_limiting_login` | The sixth failed login within a minute is refused (429, "Too many attempts") | Security (brute force) |
+| `test_rate_limiting_forgot` | The sixth forgot-password request within a minute is refused | Security (abuse of the email function) |
+| `test_opening_login_and_forgot_pages_is_not_limited` | Opening the login and forgot-password pages ten times is never refused; only submitted attempts (POST) count | Guard against over-correction, regression (bug 15) |
+| `test_register_same_message_for_new_and_existing_email` | A new and an already registered email get identical messages, and no second account is created. Sent "from another computer", as an attacker would, so no demo link is shown | Security, environment simulation, regression (bug 16) |
+| `test_reset_logs_out_session_without_version` | A session from before the `session_version` update is also logged out after a password reset | Security, regression (bug 17) |
 
 ### 5.3 Patient data validation (`tests/test_validation.py`)
 
@@ -274,8 +281,10 @@ therefore separate hard limits (value cannot exist: not saved, error shown) from
 
 **Where.** SQLite does not enforce column types (it stored `'heavy'` as a weight in a direct insert,
 see 6.5), and `?` placeholders only prevent SQL injection, not wrong values. The server-side checks in
-`parse_patient_form()` and `num()` are therefore the authoritative validation; the browser form only
-helps honest users and can be bypassed.
+`parse_patient_form()` and `validate_num()` are therefore the authoritative validation. The browser checks
+the vital signs as well (`type="number"`, `min`, `max`, `step`), with the same limits: both read them from
+`VITAL_LIMITS` in `app.py`, so they cannot drift apart. The browser check only helps honest users with an
+immediate message; it can be bypassed, so the server check stays.
 
 **Rules.**
 
@@ -308,25 +317,31 @@ case (bug 11) was added later the same way: `billing-unknown` failed first, then
 | `test_plausible_boundary_values_are_accepted` (12 cases) | Values exactly at each limit, abnormal but real values, and a missing billing status (default `open`) are still saved | Boundary values (exact limit), guard against over-correction |
 | `test_all_invalid_vital_signs_are_reported` | Two wrong vital signs (weight 900, heart rate 72.5) produce two error messages, each naming its field | Negative, regression (bug 12) |
 | `test_typed_vital_signs_are_kept_after_an_error` | After an error, every typed vital sign is shown again: the wrong one so it can be corrected, the correct ones so they need not be retyped | Regression (bug 12) |
-| `test_typed_vital_signs_are_kept_after_an_error` | After an error, every typed vital sign is shown again: the wrong one so it can be corrected, the correct ones so they need not be retyped | Regression (bug 12) |
+| `test_vital_field_has_browser_limits` (5 cases) | Every vital sign field is `type="number"` with `min` and `max` equal to `VITAL_LIMITS`, the limits the server uses | Parametrised, consistency between browser and server |
+| `test_whole_number_fields_use_step_1` (3 cases) | Blood pressure and heart rate accept whole numbers only (`step="1"`), as on the server | Parametrised |
+| `test_decimal_fields_accept_any_decimals` (2 cases) | Weight and height use `step="any"`, so a stored value such as 72.55 never blocks saving an unrelated edit | Parametrised, guard against over-correction |
+| `test_vital_fields_have_a_browser_message` | Every vital sign has a message ("Enter a value between ...") that appears when the browser check fails | Usability |
 
 Every case has a readable id (for example `sys-below-dia`), so a failure names the broken rule.
-Each vital sign is checked on its own (list `VITALS` in `app.py`): every wrong value is reported with the field
-name, and the typed values stay in the form.
-Each vital sign is checked on its own (list `VITALS` in `app.py`): every wrong value is reported with the field
-name, and the typed values stay in the form.
+Each vital sign is checked on its own (`validate_num()` with the limits in `VITAL_LIMITS`): every wrong value
+is reported with the field name, and the typed values stay in the form.
+The browser-limit tests were written first: all 11 failed before the change, all pass after it.
 Testing both sides of each limit shows the limit is exactly where the rule says; the accepted cases
 ensure validation never blocks real clinical data.
 
-### 5.4 Original end-to-end script (`tests/manual_test_ehr.py`)
+### 5.4 Original end-to-end script (`tests/test_ehr.py`)
 
 Runs one complete flow: login required, registration, weak password rejected, login blocked until
 confirmed, confirmation, create / view / update / search patient, image upload and wrong file type,
-access control between two doctors, forgot password, SUS score calculation (scores 100 and 0 give mean 50),
-delete.
+access control between two doctors, forgot password, a check that the password reset ends the old session,
+sign-in again, SUS score calculation (scores 100 and 0 give mean 50), delete.
 
-It is a plain script (run with `python tests/manual_test_ehr.py`), not a pytest file, so pytest does not
-collect it. It must print `ALL TESTS PASSED`.
+It is a plain script, not written as pytest functions. Run it with `python tests/test_ehr.py`; it must print
+`ALL TESTS PASSED`. pytest also runs it while collecting the test files, because the file name starts with
+`test_`: a failing step stops the whole pytest run with a collection error.
+
+PR #17 renamed the file to `manual_test_ehr.py`, so pytest no longer ran it, and it hid a real crash (bug 13).
+PR #20 restored the name.
 
 ### 5.5 Messages under the field (`tests/test_inline_errors.py`)
 
@@ -348,6 +363,29 @@ the top (see `docs/FIXES.md`, section 2). Each test checks four things: the mess
 The login and forgot routes are rate limited per IP and username/email, so each test uses its own username
 or email, and the page-view test calls `ehr.limiter.reset()`.
 
+### 5.6 Registration email format (`tests/test_register_email.py`)
+
+Added with issue #8. The browser checks the email first (`type="email"`, a `pattern` and `static/js/app.js`);
+these tests cover the server-side check, which must still work when the browser check is skipped.
+
+| Test | Idea | Technique |
+|---|---|---|
+| `test_bad_email_rejected_with_inline_message` (5 cases) | Missing `@`, missing domain dot, a space, a double `@` and an empty field are rejected with the message under the email field, and no account is created | Parametrised, equivalence partitioning, negative |
+| `test_bad_email_keeps_other_input_but_not_passwords` | After the error, the username is kept, but the passwords are never sent back to the browser | Security (no password echo) |
+| `test_valid_email_registers` | A valid address creates the account | Positive |
+| `test_register_page_has_browser_validation_hooks` | The page contains the browser-validation hooks with the same rule as the server, and no error before submitting | Static check of the HTML |
+
+### 5.7 HTML structure of the pages (`tests/test_pages.py`)
+
+Loads every page and checks the HTML with Python's `html.parser`: no unclosed or wrongly nested tags, no
+duplicate `id`, no `<label for>` that points to a missing field, and patient names are escaped.
+
+| Test | Idea | Technique |
+|---|---|---|
+| `test_public_pages_are_clean` (per public page) | Home, info, about, register, login, forgot password and the SUS pages are well-formed | Parametrised, static check |
+| `test_logged_in_pages_are_clean` | The pages for a signed-in doctor (patient list, form, record) are well-formed | Static check |
+| `test_patient_name_is_escaped` | A name containing HTML is shown as text, not executed | Security (cross-site scripting) |
+
 ## 6. Manual tests
 
 ### 6.1 Real email delivery (SMTP)
@@ -360,18 +398,6 @@ Gmail, `smtp.gmail.com`, port 587, STARTTLS, app password.
 | Reset email for a registered address | forgot password, same address | neutral message; email received; new password works | Pass |
 | No email for an unknown address | forgot password, `nobody@example.com` | identical neutral message; no email sent | Pass |
 | Sent log | team account, Sent folder | only the two expected emails | Pass |
-
-### 6.0 Messages under the field (browser)
-
-The automated tests cannot judge colours, scrolling or the date picker. Check by hand:
-
-1. `/login`, wrong password: red box and message under the password field, no banner at the top.
-2. `/patients/new`: heart rate `500`, phone `abc`, systolic `100` with diastolic empty, no sex selected,
-   a `.php` file as image. Each message appears under its own field, the page scrolls to the first one,
-   and a message disappears when its field is edited. Check the date of birth field as well (the date
-   picker shows a copy of the field, which must turn red and normal again).
-3. `/sus`: leave questions 4 and 9 empty. Only those two get a red frame and a message, the other answers
-   stay selected.
 
 ### 6.2 Reproduction of bug 1 (browser and debug output)
 
@@ -433,6 +459,25 @@ python -c "import os, sqlite3; used={r[0] for r in sqlite3.connect('ehr.db').exe
 Result before the demo: `no orphans` (run it and record the result). A production system would run this
 cleanup automatically, e.g. nightly.
 
+### 6.7 Messages under the field (browser)
+
+The automated tests cannot judge colours, scrolling or the date picker. Check by hand:
+
+1. `/login`, wrong password: red box and message under the password field, no banner at the top.
+2. `/patients/new`: heart rate `500`, phone `abc`, systolic `100` with diastolic empty, no sex selected,
+   a `.php` file as image. Each message appears under its own field, the page scrolls to the first one,
+   and a message disappears when its field is edited. Check the date of birth field as well (the date
+   picker shows a copy of the field, which must turn red and normal again).
+3. `/sus`: leave questions 4 and 9 empty. Only those two get a red frame and a message, the other answers
+   stay selected.
+
+### 6.8 Browser limits for vital signs
+
+1. `/patients/new`: weight `900`, heart rate `10`, systolic `72.5`. Click **Save**: each field turns red with
+   "Enter a value between ...", and the form is not sent.
+2. Weight `72.55` and height `170`: accepted (any decimals).
+3. Edit an existing patient and change only the phone number: saving works (the stored values do not block).
+
 ## 7. Bugs found and fixed
 
 | # | Bug | Root cause | Found by | Test(s) | Pull request |
@@ -451,6 +496,10 @@ cleanup automatically, e.g. nightly.
 | 12 | With several wrong vital signs, only the first was reported, without naming the field, and the vital signs typed after it disappeared from the form | One `try` block around all five vital signs: the first error skipped the rest | Code review | `test_all_invalid_vital_signs_are_reported`, `test_typed_vital_signs_are_kept_after_an_error` | #11 |
 | 13 | A rejected image type (for example `evil.php`) crashed create and edit with HTTP 500 instead of showing a message | `parse_patient_form` returned without the key `image_file` in that branch | `tests/manual_test_ehr.py` crashed at this step | `test_create_with_wrong_image_type_*`, `test_edit_with_wrong_image_type_*` | this change |
 | 14 | Field errors were shown as banners at the top of the page, far from the field (and twice on the registration page) | Errors were passed with `flash()`, not to the template | Usability review | `tests/test_inline_errors.py` | this change |
+| 15 | Opening the login or forgot-password page six times within a minute was refused as "Too many attempts" | The rate limit applied to every request, not only to submitted attempts | Code review of PR #17 | `test_opening_login_and_forgot_pages_is_not_limited` | #20 |
+| 16 | Registration still revealed whether an email is registered: "An email was sent to ..." for a new email, "Check your inbox to confirm your account" for an existing one | Different messages in the two branches | Code review of PR #17 | `test_register_same_message_for_new_and_existing_email` | #20 |
+| 17 | Sessions created before the `session_version` update were not logged out by a password reset | The check was skipped when the session had no `session_version` | Code review | `test_reset_logs_out_session_without_version` | #20 |
+| 18 | The end-to-end script was not run by pytest and hid bug 13 | Renamed to `manual_test_ehr.py` in PR #17 | Code review of PR #17 | `tests/test_ehr.py` | #20 |
 
 Bugs 2 and 4 were found by searching for the same pattern as an earlier bug elsewhere in the code.
 This is a standard practice after any fix: a cause found once often exists in similar code.
@@ -488,6 +537,7 @@ Statement coverage of `app.py`:
 | Before additional tests | 89% |
 | After CRUD edge-case tests | 91% |
 | After authentication tests | 92% |
+| After the fixes up to PR #20 and the browser limits | 95% |
 
 Intentionally not covered: sending through a real SMTP server (tested manually, section 6.1), `app.run()`,
 and two cleanup branches that cannot occur in practice. Response times are not measured in automated tests
@@ -498,15 +548,15 @@ and two cleanup branches that cannot occur in practice. Response times are not m
 - Tests run against SQLite and the Flask test client, not a production server or a real browser engine.
 - No automated browser tests (e.g. Selenium or Playwright); the user interface is tested manually.
 - No load or performance tests.
-- Rate limiting is covered only by the inline-message tests for login and forgot password; the limit values themselves are not tested.
+- Rate limiting: the limit (5 POST requests per minute) and that page views are not counted are tested. The counters
+  are kept in memory for the whole test run, so tests use their own usernames or call `ehr.limiter.reset()`.
+- Sending emails in a background thread (forgot password, registration) is not covered by an automated test.
 - Most tests send requests the way a browser does; unusual requests (missing fields, modified forms)
   are covered only where a bug was found (bug 8).
 - Real email delivery is tested manually only.
 - Patient data: abnormal values are not yet highlighted (soft warning); the database has no `CHECK`
-  constraints; the form has no `min` / `max` / `maxlength`; only the first invalid vital sign is reported;
-  an unknown billing status is replaced silently; image content is not checked, only the file extension.
-  constraints; the form has no `min` / `max` / `maxlength`;
-  image content is not checked, only the file extension.
+  constraints; the text fields have no `maxlength` in the browser (only the server limits them); image content
+  is not checked, only the file extension.
 
 ## 10. References
 

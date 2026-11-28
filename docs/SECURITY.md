@@ -208,7 +208,7 @@ This has been restricted to local requests, see section 2.
 The same idea (do not reveal whether an account exists) applies elsewhere:
 
 - **Login of an unconfirmed account**: checked in section 3; not a vulnerability.
-- **Registration** reveals existing accounts: known limitation, section 3.4.
+- **Registration** reveals whether a **username** is taken (a known limitation); an existing **email** is no longer revealed. See section 3.4.
 - **Rate limiting** on login and forgot password: 5 attempts (POST) per minute per IP address and username or email. The counters are in memory and reset when the server restarts.
 
 ---
@@ -326,8 +326,11 @@ changes (for example, swapping the order of the two checks).
   accept this trade-off. For an email that is already in use, the application now answers like a new
   registration ("An email was sent to ...") and sends the owner a notice by email, so the email address is not revealed.
 - **Response time at login:** fixed, see section 4.
-- **Response time at forgot password:** with real SMTP, a request for a registered address waits for the
-  email to be sent, while an unknown address is answered immediately (see section 4.5).
+- **Response time at forgot password:** emails are now sent in a background thread (PR #17), so the response
+  no longer waits for the mail server. Not covered by an automated test.
+- **Response time at registration:** a new email takes longer than an existing one, because only a new
+  registration computes the password hash (about 60 ms). The difference is small but measurable; the fix is
+  the same as at login (compute a hash in both branches).
 - **Rate limiting:** both paths are limited to 5 attempts (POST) per minute per IP address and username or email. The limit is not shared between server processes.
 
 ---
