@@ -183,6 +183,7 @@ the second line removes email settings that may still be loaded in this terminal
 | Symptom | Cause | Fix |
 |---|---|---|
 | Browser shows "connection refused" | The app is not running | Start it again (section 2 or 3.5) |
+| Back on the login page with "Your session has expired" | Automatic logoff after 30 minutes without activity or 12 hours after signing in | Sign in again (this is a security feature, see Security notes) |
 | `running scripts is disabled on this system` when loading the settings | PowerShell blocks local scripts | Run once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
 | `KeyError: 'SMTP_HOST'` in the login check | Settings not loaded in this terminal | Run `. .\mail-settings.ps1` first |
 | Blue demo box although settings were loaded | App started before loading, or in another terminal, or an old app process is still running | Close old copies and start fresh (end of section 3.5) |
@@ -318,6 +319,8 @@ Details, including the vulnerabilities found, their fixes and how they were test
 - Deleting a patient removes the database row first and the image afterwards, so a failed delete never leaves
   a record without its image.
 - Session cookies are HttpOnly and SameSite=Lax.
+- Automatic logoff: a doctor is signed out after 30 minutes without activity and 12 hours after signing in
+  (details: [`docs/SECURITY.md`](docs/SECURITY.md), section 5).
 - Confirmation and reset tokens expire and are single-use.
 - Usernames are case-insensitive at registration and login (`dra` and `DrA` cannot be two different doctors).
 - **No timing difference at login:** the password hash is checked for every attempt, also for unknown users,

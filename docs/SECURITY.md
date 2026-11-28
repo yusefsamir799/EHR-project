@@ -23,6 +23,7 @@ A short summary is in the Security notes section of the README.
 | Login timing | Password hash is checked for every login attempt, also for unknown users | Fixed, see section 4 |
 | Login and forgot password | Rate limiting: 5 attempts (POST) per minute per IP address and username or email | Implemented, see section 3.4 |
 | Password reset | Older sessions are signed out after a reset (`session_version`) | Implemented |
+| Session time limits | Signed out after 30 minutes without activity and 12 hours after signing in | Implemented, see section 5 |
 
 ---
 
@@ -463,7 +464,90 @@ The difference fell from about 63 ms to below 1 ms, which is within normal measu
   hashes could take a different time than the new dummy hash. Re-hashing passwords at the next successful
   login would close this gap.
 
-### 4.8 References (all sections)
+## 5. Session time limits (automatic logoff)
+
+### 5.1 Security gap
+
+Before this change, a session had no time limit set by the application. The session cookie stayed valid until
+the browser was closed, and Flask accepts a signed session cookie for up to 31 days by default. A doctor who
+walked away from a workstation without signing out left the patient records open to the next person at the
+keyboard, and a stolen session cookie could be used for a long time.
+
+### 5.2 Why it matters in healthcare
+
+- **Shared and unattended workstations** are normal in clinics: ward computers, examination rooms and reception
+  desks are used by several people, and clinicians are often called away mid-task.
+- **Patient data is a special category** under GDPR Article 9; Article 32 requires appropriate technical measures,
+  and ending unattended sessions is one of the most common.
+- **US HIPAA Security Rule** lists "automatic logoff" as an access control specification
+  (45 CFR 164.312(a)(2)(iii)): electronic procedures that terminate a session after a predetermined time of
+  inactivity. It is "addressable": it must be implemented, or an equivalent measure documented, where reasonable.
+- **ISO 27799** (information security in health, based on ISO/IEC 27002) covers secure log-on and the ending of
+  inactive sessions as part of access control.
+
+### 5.3 Industry practice
+
+| Source | Guidance |
+|---|---|
+| NIST SP 800-63B-4 (2025), session management | Two limits: an inactivity timeout and an overall timeout after authentication. Session activity resets the inactivity timeout; when either expires, the session is terminated. The application may warn before. |
+| NIST SP 800-63B-4, AAL2 | Overall timeout should be no more than 24 hours; inactivity timeout no more than 1 hour |
+| NIST SP 800-63B (previous version), AAL2 | 12 hours overall, 30 minutes inactivity; still widely used, e.g. by identity providers |
+| OWASP Session Management Cheat Sheet | Idle timeouts of 15 to 30 minutes for low-risk applications, 2 to 5 minutes for high-value ones |
+
+The application uses the stricter values of the previous NIST version: **30 minutes** inactivity and **12 hours**
+overall. A clinic could choose a shorter inactivity limit (e.g. 15 minutes); both are constants in `app.py`.
+
+### 5.4 Applied fix
+
+| Part | Where | What it does |
+|---|---|---|
+| Limits | `SESSION_IDLE_SECONDS`, `SESSION_MAX_SECONDS` | 30 minutes and 12 hours, in one place |
+| Clock | `epoch()` | Returns the current time; a function of its own so tests can replace it |
+| Sign-in | `login()` | Stores `login_at` and `last_seen` in the session |
+| Every request | `load_user()` | Signs the doctor out if more than 30 minutes have passed since `last_seen` or more than 12 hours since `login_at`, and shows "Your session has expired. Please sign in again."; otherwise updates `last_seen` |
+
+Design decisions:
+
+- **Both limits are checked on the server** on every request, so they cannot be avoided by keeping a browser tab
+  open or by copying the cookie. The session cookie is signed, so `login_at` and `last_seen` cannot be changed by
+  the browser (this depends on a secret `SECRET_KEY`, see section 5.6).
+- **Activity resets only the inactivity timer.** The overall limit forces a new sign-in every 12 hours, even for
+  an active session.
+- **A session without these times counts as expired**, for example a session created before this change. The
+  same rule as for `session_version`: what cannot be verified is not trusted.
+
+### 5.5 Testing approach
+
+Waiting 30 minutes or 12 hours in a test is impractical, and real time makes tests slow and unreliable. The tests
+replace `epoch()` with a **fake clock** (a stub, see `TESTING.md` section 2.7) and move it forward. They sign in
+through the real login form, so the times are stored exactly as in normal use.
+
+| Test | Scenario | Expected |
+|---|---|---|
+| `test_session_stays_open_within_idle_limit` | Signed in, 29 minutes without activity | Still signed in |
+| `test_session_ends_after_idle_limit` | Signed in, 31 minutes without activity | Redirected to the login page with the expiry message |
+| `test_activity_keeps_the_session_open` | A request every 20 minutes for 2 hours | Signed in the whole time |
+| `test_session_ends_after_absolute_limit_even_when_active` | A request every 20 minutes for 12 hours 20 minutes | Signed out despite the activity |
+| `test_session_without_login_time_is_not_accepted` | A session without `login_at` and `last_seen` | Not accepted |
+
+The first and third tests guard against signing people out too early. All five were written first and failed
+(the clock function did not exist yet); all pass after the change. The test helper `logged_in_client` now creates
+sessions with both times, like a real sign-in; without that, every test using it would have been signed out.
+
+### 5.6 Remaining risks
+
+- **No warning before the session ends.** NIST allows an alert before termination; a doctor typing a long entry
+  for more than 30 minutes without saving loses the unsaved input. A warning dialog would need JavaScript.
+- **The protection depends on a secret `SECRET_KEY`.** With the public default key, a session cookie with any
+  times could be forged. The key must be set on every real server (open finding in `FIXES.md`, section 5).
+- **The limits are the same for every user and device.** Shorter limits for shared workstations would need a
+  setting per device or role.
+- **The session is stored only in the browser cookie.** An expired cookie can stay in the browser, but the server
+  rejects it. Ending a single session from the server is only possible through `session_version` (password reset).
+
+---
+
+## 6. References (all sections)
 
 - OWASP Web Security Testing Guide, Testing for Account Enumeration and Guessable User Account:
   https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/03-Identity_Management_Testing/04-Testing_for_Account_Enumeration_and_Guessable_User_Account
@@ -472,3 +556,6 @@ The difference fell from about 63 ms to below 1 ms, which is within normal measu
 - EU GDPR (Regulation 2016/679), Articles 9, 25 and 32: https://gdpr-info.eu/
 - ISO 27799:2025, Health informatics - Information security controls in health based on ISO/IEC 27002: https://www.iso.org/standard/84647.html
 - NIST SP 800-63B-4, Digital Identity Guidelines: Authentication and Authenticator Management (2025): https://pages.nist.gov/800-63-4/sp800-63b.html
+- NIST SP 800-63B-4, session management (inactivity and overall timeout): https://pages.nist.gov/800-63-4/sp800-63b/session
+- OWASP Session Management Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+- US HIPAA Security Rule, 45 CFR 164.312(a)(2)(iii), automatic logoff: https://www.law.cornell.edu/cfr/text/45/164.312

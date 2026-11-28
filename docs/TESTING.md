@@ -106,6 +106,7 @@ runs in a few seconds, so it can be run before every commit.
 | **Stub** | Replace a dependency with a fixed answer | `send_mail` replaced by a function that returns `True`, to simulate a working email server without network or account |
 | **Spy** | Wrap the real function and record its calls | `check_password_hash` wrapped to count calls in the timing tests |
 | **Environment simulation** | Change request properties | `environ_base={"REMOTE_ADDR": "203.0.113.5"}` simulates a browser on another computer |
+| **Fake clock** | Replace the time function with one the test controls | `epoch()` replaced by a clock that the test moves forward (`clock.now += 31 * MIN`), to test the session time limits without waiting |
 | **Fault injection** | Make a component fail on purpose | A trigger in the test database aborts every delete, to check that a failed delete keeps the record and its image (bug 10) |
 
 **Why:** tests stay fast, deterministic and independent of external systems. Behaviour that cannot be tested
@@ -176,6 +177,7 @@ Defined in `tests/test_crud.py` (and `count_hash_checks` in `tests/test_auth.py`
 |---|---|
 | `app` (fixture) | The Flask app with a fresh, empty temporary database and upload folder |
 | `doc_a`, `doc_b` (fixtures) | Test clients logged in as two different doctors |
+| `logged_in_client(app, doctor_id)` | Test client with a fresh session (doctor, CSRF token, `login_at` and `last_seen`), as after a real sign-in |
 | `anon_client(app)` | Test client that is not logged in but has a CSRF token |
 | `make_doctor(app, name)` | Inserts a confirmed doctor (`<name>@test.de`, password `x`) |
 | `create_patient(client, **changes)` | Submits the new-patient form: a valid patient with the given fields changed |
@@ -183,6 +185,7 @@ Defined in `tests/test_crud.py` (and `count_hash_checks` in `tests/test_auth.py`
 | `rows(app, sql)` | Runs SQL on the test database and returns the rows |
 | `image_files(app)`, `image_of(app, pid)` | Files in the upload folder; image name stored for a patient |
 | `count_hash_checks(monkeypatch)` | Spy that records every call of `check_password_hash` |
+| `clock` (fixture, `tests/test_auth.py`) | Fake clock for the session time limits: replaces `epoch()`, moved with `clock.now += ...` |
 | `PNG`, `VALID`, `CSRF` | A 1x1 test image, a complete valid patient, the test CSRF token |
 
 ## 5. Automated tests
@@ -269,6 +272,11 @@ Each table lists the idea of the test and the technique it uses (section 2).
 | `test_opening_login_and_forgot_pages_is_not_limited` | Opening the login and forgot-password pages ten times is never refused; only submitted attempts (POST) count | Guard against over-correction, regression (bug 15) |
 | `test_register_same_message_for_new_and_existing_email` | A new and an already registered email get identical messages, and no second account is created. Sent "from another computer", as an attacker would, so no demo link is shown | Security, environment simulation, regression (bug 16) |
 | `test_reset_logs_out_session_without_version` | A session from before the `session_version` update is also logged out after a password reset | Security, regression (bug 17) |
+| `test_session_stays_open_within_idle_limit` | 29 minutes without activity: still signed in | Boundary value, fake clock, guard against over-correction |
+| `test_session_ends_after_idle_limit` | 31 minutes without activity: login page with "Your session has expired" | Boundary value, fake clock, security |
+| `test_activity_keeps_the_session_open` | A request every 20 minutes for 2 hours keeps the session open | Fake clock, guard against over-correction |
+| `test_session_ends_after_absolute_limit_even_when_active` | Even when active, the session ends 12 hours after signing in | Fake clock, security |
+| `test_session_without_login_time_is_not_accepted` | A session without login times (from before the change) is not accepted | Security, negative |
 
 ### 5.3 Patient data validation (`tests/test_validation.py`)
 
@@ -477,6 +485,16 @@ The automated tests cannot judge colours, scrolling or the date picker. Check by
    "Enter a value between ...", and the form is not sent.
 2. Weight `72.55` and height `170`: accepted (any decimals).
 3. Edit an existing patient and change only the phone number: saving works (the stored values do not block).
+
+### 6.9 Session time limits
+
+The automatic tests use a fake clock. To see the real behaviour without waiting 30 minutes:
+
+1. In `app.py`, set `SESSION_IDLE_SECONDS = 60` for the test (one minute) and restart the app.
+2. Sign in, wait just over one minute, then click any link: the login page shows
+   "Your session has expired. Please sign in again."
+3. Sign in again and click a link every 30 seconds for a few minutes: the session stays open.
+4. Set the value back to `30 * 60` and restart the app.
 
 ## 7. Bugs found and fixed
 

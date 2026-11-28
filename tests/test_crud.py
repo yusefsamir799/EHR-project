@@ -14,7 +14,7 @@ import os
 import sqlite3
 import sys
 import tempfile
-
+import time 
 import pytest
 
 # Point the app at a throw-away database BEFORE importing it
@@ -67,6 +67,7 @@ def logged_in_client(app, doctor_id):
     with c.session_transaction() as s:
         s["doctor_id"] = doctor_id
         s["_csrf"] = CSRF
+        s["login_at"] = s["last_seen"] = time.time()   # a fresh session (see the session time limits)
     return c
 
 def anon_client(app):
