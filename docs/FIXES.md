@@ -86,7 +86,7 @@ Verified against the code in this delivery. None of these was changed, because t
 
 | # | Finding | Where | Effect | Suggested fix |
 |---|---|---|---|---|
-| 1 | The rate limit also counts page views, not only sign-in attempts. Opening `/login` or `/forgot` six times within a minute shows the 429 page instead of the form (reproduced with a stand-in limiter; Flask-Limiter applies a limit to all methods unless told otherwise) | `@limiter.limit(...)` on `login` and `forgot` | A normal user can be locked out of the page | Add `methods=["POST"]` to both decorators and check in the browser |
+| 1 | **Fixed in PR #20** (limit now applies to POST only). The rate limit also counted page views, not only sign-in attempts. Opening `/login` or `/forgot` six times within a minute shows the 429 page instead of the form (reproduced with a stand-in limiter; Flask-Limiter applies a limit to all methods unless told otherwise) | `@limiter.limit(...)` on `login` and `forgot` | A normal user can be locked out of the page | Add `methods=["POST"]` to both decorators and check in the browser |
 | 2 | A non-ASCII CSRF token (`_csrf=é`) causes HTTP 500 instead of 400 | `csrf_protect` | Server error from a crafted request | Compare `.encode()` bytes in `secrets.compare_digest` |
 | 3 | Default `SECRET_KEY` is public (`dev-only-change-me`) | top of `app.py` | If the variable is not set in production, session cookies can be forged | Generate a random key or refuse to start |
 | 4 | `send_mail` always prints the full email, including confirm and reset links, to the console | `send_mail` | Account takeover for anyone who can read the logs | Print only in demo mode |

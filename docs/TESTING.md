@@ -308,7 +308,6 @@ case (bug 11) was added later the same way: `billing-unknown` failed first, then
 | `test_plausible_boundary_values_are_accepted` (12 cases) | Values exactly at each limit, abnormal but real values, and a missing billing status (default `open`) are still saved | Boundary values (exact limit), guard against over-correction |
 | `test_all_invalid_vital_signs_are_reported` | Two wrong vital signs (weight 900, heart rate 72.5) produce two error messages, each naming its field | Negative, regression (bug 12) |
 | `test_typed_vital_signs_are_kept_after_an_error` | After an error, every typed vital sign is shown again: the wrong one so it can be corrected, the correct ones so they need not be retyped | Regression (bug 12) |
-| `test_all_invalid_vital_signs_are_reported` | Two wrong vital signs (weight 900, heart rate 72.5) produce two error messages, each naming its field | Negative, regression (bug 12) |
 | `test_typed_vital_signs_are_kept_after_an_error` | After an error, every typed vital sign is shown again: the wrong one so it can be corrected, the correct ones so they need not be retyped | Regression (bug 12) |
 
 Every case has a readable id (for example `sys-below-dia`), so a failure names the broken rule.
@@ -499,7 +498,7 @@ and two cleanup branches that cannot occur in practice. Response times are not m
 - Tests run against SQLite and the Flask test client, not a production server or a real browser engine.
 - No automated browser tests (e.g. Selenium or Playwright); the user interface is tested manually.
 - No load or performance tests.
-- Rate limiting is not implemented, so it is not tested.
+- Rate limiting is covered only by the inline-message tests for login and forgot password; the limit values themselves are not tested.
 - Most tests send requests the way a browser does; unusual requests (missing fields, modified forms)
   are covered only where a bug was found (bug 8).
 - Real email delivery is tested manually only.

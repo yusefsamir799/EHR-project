@@ -19,9 +19,10 @@ A short summary is in the Security notes section of the README.
 | Credentials | SMTP app password only in environment variables, never in the repository | Implemented |
 | Demo mode | Links shown on screen only to a browser on the same computer | Fixed, see section 2 |
 | Login messages | Unknown user, wrong password and unconfirmed account with wrong password get the same message | Checked, see section 3 |
-| Registration | "Already registered" reveals existing accounts | Known limitation, see section 3.4 |
+| Registration | An existing email gets the same answer as a new one; a taken username is still reported | Email fixed, username a known limitation, see section 3.4 |
 | Login timing | Password hash is checked for every login attempt, also for unknown users | Fixed, see section 4 |
-| Login | No rate limiting | Open |
+| Login and forgot password | Rate limiting: 5 attempts (POST) per minute per IP address and username or email | Implemented, see section 3.4 |
+| Password reset | Older sessions are signed out after a reset (`session_version`) | Implemented |
 
 ---
 
@@ -70,7 +71,7 @@ No single measure is enough; the measures form layers (defence in depth):
 | Content | No demo links for remote browsers | Demo mode (section 2) | Done |
 | Time | Password hash checked for every login attempt | Login (section 4) | Done |
 | Time | Send emails in the background | Forgot password with SMTP (section 4.7) | Open |
-| Volume | Rate limiting of login and reset attempts | Login, forgot password | Open |
+| Volume | Rate limiting of login and reset attempts | Login, forgot password | Done (5 per minute, POST only) |
 | Accepted trade-off | Registration states that a username or email is taken | Registration (section 3.4) | Documented |
 
 The last row shows that enumeration resistance is weighed against usability. Registration usually reveals
@@ -85,13 +86,13 @@ not an oversight.
 | EU GDPR, Article 32 | Appropriate technical and organisational measures for a level of security appropriate to the risk, including a process for regularly testing, assessing and evaluating their effectiveness. | Each security measure has automated tests that run with the test suite; this document records the assessment. |
 | EU GDPR, Article 25 | Data protection by design and by default. | Security issues are handled during development, with tests written before the fixes. |
 | ISO 27799:2025 | Information security controls for health organizations, based on ISO/IEC 27002:2022; its scope explicitly includes electronic health record systems. | Access control, authentication and secure development practices in this project follow the same control areas. |
-| NIST SP 800-63B-4 | Verifiers shall implement rate limiting of failed authentication attempts (at most 100 consecutive failures per account). | Not yet implemented; listed as an open task. |
+| NIST SP 800-63B-4 | Verifiers shall implement rate limiting of failed authentication attempts (at most 100 consecutive failures per account). | Partly implemented: 5 attempts per minute per IP address and username or email. There is no limit of consecutive failures per account, and the counters are kept in memory. |
 | OWASP Web Security Testing Guide and Authentication Cheat Sheet | Consistent responses for failed authentication, including response time; protection against automated attacks. | Sections 1, 3 and 4. |
 
 ### Limits of this assessment
 
 This is a university project with fictional data. It is not certified against any of the standards above
-and has not had an external security review. A production EHR would additionally need HTTPS, rate limiting,
+and has not had an external security review. A production EHR would additionally need HTTPS, a shared rate-limit store,
 multi-factor authentication for clinicians, audit logging of record access, backups, and an organisational
 information security management system (for example according to ISO/IEC 27001 with ISO 27799).
 
@@ -208,7 +209,7 @@ The same idea (do not reveal whether an account exists) applies elsewhere:
 
 - **Login of an unconfirmed account**: checked in section 3; not a vulnerability.
 - **Registration** reveals existing accounts: known limitation, section 3.4.
-- **No rate limiting** on login and forgot password, so an attacker can try many addresses or passwords quickly.
+- **Rate limiting** on login and forgot password: 5 attempts (POST) per minute per IP address and username or email. The counters are in memory and reset when the server restarts.
 
 ---
 
@@ -320,14 +321,14 @@ changes (for example, swapping the order of the two checks).
 
 ### 3.4 Remaining enumeration paths (known limitations)
 
-- **Registration:** registering with a username or email that is already in use shows
-  "Username or email is already registered." This reveals that the account exists. Most web applications
-  accept this trade-off, because the alternative (always answering "check your email" and informing the
-  existing owner by email) makes registration harder to use. Not changed in this project.
+- **Registration:** registering with a username that is already in use shows
+  "Username is already registered." This reveals that the username exists. Most web applications
+  accept this trade-off. For an email that is already in use, the application now answers like a new
+  registration ("An email was sent to ...") and sends the owner a notice by email, so the email address is not revealed.
 - **Response time at login:** fixed, see section 4.
 - **Response time at forgot password:** with real SMTP, a request for a registered address waits for the
   email to be sent, while an unknown address is answered immediately (see section 4.5).
-- **No rate limiting:** both paths could be automated without limit (see the overview).
+- **Rate limiting:** both paths are limited to 5 attempts (POST) per minute per IP address and username or email. The limit is not shared between server processes.
 
 ---
 
@@ -400,7 +401,7 @@ if not d or not password_ok:
 | Same cost as real hashes | `DUMMY_HASH` is created with `generate_password_hash`, the same function and default settings (`scrypt:32768:8:1`) used at registration. |
 | No new way to log in | The dummy password is random and never stored or shown; `if not d` still rejects unknown users. |
 | Same response in every failure case | Message, status code (200) and page are unchanged (see sections 1 and 3). |
-| Rate limiting | Not yet implemented (open task). |
+| Rate limiting | Implemented for login and forgot password (5 per minute, POST). |
 
 ### 4.4 Testing approach
 
@@ -454,8 +455,7 @@ The difference fell from about 63 ms to below 1 ms, which is within normal measu
 - **Forgot password with real SMTP:** a request for a registered address waits for the email to be sent,
   an unknown address is answered immediately. The industry solution is to send emails in the background
   (job queue), so the response does not wait for delivery. Not implemented in this project.
-- **No rate limiting:** an attacker can still send many attempts; the timing signal is now very small,
-  but rate limiting would add a second layer of protection.
+- **Rate limiting:** login and forgot password allow 5 attempts per minute per IP address and username or email. This adds a second layer on top of the small timing signal.
 - **Future change of the hashing method:** if a later Werkzeug version uses a different default, old stored
   hashes could take a different time than the new dummy hash. Re-hashing passwords at the next successful
   login would close this gap.
