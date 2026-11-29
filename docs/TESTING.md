@@ -107,6 +107,8 @@ runs in a few seconds, so it can be run before every commit.
 | **Spy** | Wrap the real function and record its calls | `check_password_hash` wrapped to count calls in the timing tests |
 | **Environment simulation** | Change request properties | `environ_base={"REMOTE_ADDR": "203.0.113.5"}` simulates a browser on another computer |
 | **Fake clock** | Replace the time function with one the test controls | `epoch()` replaced by a clock that the test moves forward (`clock.now += 31 * MIN`), to test the session time limits without waiting |
+| **Fake object** | Replace a dependency with a small working stand-in | `FakeSMTP` accepts the connection, `starttls()`, `login()` and the message without any network, so real email mode can be tested |
+| **Output capture** | Record what the code prints to the console | pytest's `capsys` collects the console output, to check that no reset link is printed in real email mode |
 | **Fault injection** | Make a component fail on purpose | A trigger in the test database aborts every delete, to check that a failed delete keeps the record and its image (bug 10) |
 
 **Why:** tests stay fast, deterministic and independent of external systems. Behaviour that cannot be tested
@@ -282,6 +284,8 @@ Each table lists the idea of the test and the technique it uses (section 2).
 | `test_secret_key_from_environment_is_used` | A set `SECRET_KEY` is used unchanged | Positive, fake environment |
 | `test_secret_key_is_random_when_not_set` | Without the variable: a long key, not the public text, different at every start | Security, fake environment |
 | `test_app_does_not_use_the_public_default_secret_key` | The running app does not use `dev-only-change-me` | Security, regression |
+| `test_real_email_mode_does_not_print_the_link` | With an SMTP server configured, the console shows neither the reset link nor the email body | Security, fake object (`FakeSMTP`), output capture (`capsys`), regression (bug 20) |
+| `test_demo_mode_still_prints_the_link` | Without SMTP, the console still shows the full email with the link | Guard against over-correction, output capture |
 
 ### 5.3 Patient data validation (`tests/test_validation.py`)
 
@@ -521,6 +525,18 @@ The automatic tests use a fake clock. To see the real behaviour without waiting 
 2. **Restart without `SECRET_KEY`:** sign in, restart the app, reload: the login page opens (new key).
 3. **Restart with `SECRET_KEY` set** in the terminal: sign in, restart in the same terminal, reload: still signed in.
 
+### 6.11 Email output in the server console
+
+| Step | Demo mode | Real email mode |
+|---|---|---|
+| Start | new terminal, `python app.py` | `. .\mail-settings.ps1`, then `python app.py` |
+| Action | Forgot password with a registered email | same |
+| Terminal | full email: `=== MAIL to ... :: Reset your EHR password`, the link, `===========` | only `Mail sent: Reset your EHR password`; no address, no link |
+| Browser | blue demo box with the link | neutral message, no box |
+| Result | link works, new password set | email arrives in the inbox, link works |
+
+Result: Pass in both modes.
+
 ## 7. Bugs found and fixed
 
 | # | Bug | Root cause | Found by | Test(s) | Pull request |
@@ -544,6 +560,7 @@ The automatic tests use a fake clock. To see the real behaviour without waiting 
 | 17 | Sessions created before the `session_version` update were not logged out by a password reset | The check was skipped when the session had no `session_version` | Code review | `test_reset_logs_out_session_without_version` | #20 |
 | 18 | The end-to-end script was not run by pytest and hid bug 13 | Renamed to `manual_test_ehr.py` in PR #17 | Code review of PR #17 | `tests/test_ehr.py` | #20 |
 | 19 | The session cookie was signed with the public key `dev-only-change-me` when `SECRET_KEY` was not set, so anyone could forge a session and sign in as any doctor without a password | Default value written in the code | Code review | `test_secret_key_*`, `test_app_does_not_use_the_public_default_secret_key`, manual test 6.10 | #27 |
+| 20 | In real email mode, every confirmation and reset link was also printed to the server console, so anyone who could see the console or its logs could take over an account | The full email was printed at the start of `send_mail()`, before the mode was checked | Code review | `test_real_email_mode_does_not_print_the_link`, `test_demo_mode_still_prints_the_link`, manual test 6.11 | this change |
 
 Bugs 2 and 4 were found by searching for the same pattern as an earlier bug elsewhere in the code.
 This is a standard practice after any fix: a cause found once often exists in similar code.

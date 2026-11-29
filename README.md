@@ -12,7 +12,7 @@ The app sends emails for two features: the **confirmation link** after registeri
   directly on the page (only in a browser on the same computer) and prints the email in the terminal.
   Use it to try the app, develop offline, or evaluate it without an email account.
 - **Real email mode:** the app logs in to an email account (e.g. the team Gmail account) and really sends
-  the email. The link arrives in the recipient's inbox. Use it for the live demo and real use.
+  the email. The link arrives in the recipient's inbox only; the terminal shows just `Mail sent: <subject>`. Use it for the live demo and real use.
 
 Both modes run the same code. The only difference is whether email settings are loaded before starting.
 
@@ -324,6 +324,8 @@ Details, including the vulnerabilities found, their fixes and how they were test
   (details: [`docs/SECURITY.md`](docs/SECURITY.md), section 5).
 - The session cookie is signed with a secret key: `SECRET_KEY` from the environment, otherwise a new random key
   at every start. On a real server, set `SECRET_KEY` so sessions survive restarts (section 6 of `docs/SECURITY.md`).
+- In real email mode, confirmation and reset links are never printed to the terminal, only sent to the inbox
+  (section 7 of `docs/SECURITY.md`). Demo mode prints the full email, because the terminal is the only place to see it.
 - Confirmation and reset tokens expire and are single-use.
 - Usernames are case-insensitive at registration and login (`dra` and `DrA` cannot be two different doctors).
 - **No timing difference at login:** the password hash is checked for every attempt, also for unknown users,

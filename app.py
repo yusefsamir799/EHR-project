@@ -195,10 +195,13 @@ def suggest_password():
     return f"{secrets.choice(words)}-{secrets.choice(words)}-{secrets.randbelow(90)+10}{secrets.choice('!#$%&*?')}"
 
 def send_mail(to, subject, body):
-    print(f"\n=== MAIL to {to} :: {subject}\n{body}\n===========\n", flush=True)
     c = app.config
     if not c["SMTP_HOST"]:
+        # Demo mode: no mail server, so the console is the only place to see the email (on this computer).
+        print(f"\n=== MAIL to {to} :: {subject}\n{body}\n===========\n", flush=True)
         return False
+    # Real email mode: never print the body. It contains confirmation or reset links, which work like keys
+    # to the account, and console output ends up in server logs.
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = c["MAIL_FROM"], to, subject
     msg.set_content(body)
@@ -207,6 +210,7 @@ def send_mail(to, subject, body):
             s.starttls()
             if c["SMTP_USER"]: s.login(c["SMTP_USER"], c["SMTP_PASS"])
             s.send_message(msg)
+        print(f"Mail sent: {subject}", flush=True)
         return True
     except Exception as e:
         print("SMTP error:", e)

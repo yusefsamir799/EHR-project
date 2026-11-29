@@ -25,6 +25,7 @@ A short summary is in the Security notes section of the README.
 | Password reset | Older sessions are signed out after a reset (`session_version`) | Implemented |
 | Session time limits | Signed out after 30 minutes without activity and 12 hours after signing in | Implemented, see section 5 |
 | Secret key | The key that signs the session cookie comes from the environment or is generated randomly at every start; the public default key is no longer used | Fixed, see section 6 |
+| Server console | In real email mode the console shows only the subject of a sent email, never the body or the link; demo mode still prints the full email | Fixed, see section 7 |
 
 ---
 
@@ -628,7 +629,73 @@ fix the browser is sent to the login page.
 
 ---
 
-## 7. References (all sections)
+## 7. Email links in the server console
+
+### 7.1 Security gap
+
+`send_mail()` printed every email in full to the server console before sending it, in both modes:
+
+```
+=== MAIL to doctor@example.com :: Reset your EHR password
+... http://127.0.0.1:5000/reset/<token> ...
+===========
+```
+
+In real email mode the same link also went to the inbox. Anyone who could read the console output therefore had
+every confirmation and reset link: someone looking at the screen or a screenshot, a screen share during the demo,
+or, on a server, anyone with access to the log files. A reset link is valid for one hour and sets a new password
+without the old one, so reading the console was enough to take over a doctor's account. The console also showed
+which email addresses are registered, which undid the protection against account enumeration (sections 1 and 3).
+
+### 7.2 Why it matters in healthcare
+
+A reset link is a credential: it gives the same access as the password. Taking over a doctor's account gives access
+to that doctor's patient records (GDPR Articles 9 and 32). Logs are kept longer and read by more people (administrators,
+support, log services) than the application itself, so secrets in logs are a common cause of data breaches.
+
+### 7.3 Industry practice
+
+- **Never write secrets to logs:** passwords, session ids, access tokens and links that contain tokens
+  (OWASP Logging Cheat Sheet).
+- **Log the event, not the content:** for example "mail sent" with the subject, without the recipient's message.
+- A development mode that prints emails to the console is common (for example Django's console email backend),
+  but only when no real mail server is used.
+
+### 7.4 Applied fix
+
+| Mode | Console before | Console after |
+|---|---|---|
+| Demo mode (no `SMTP_HOST`) | full email with link | full email with link (unchanged: the console is the only place to see it, on this computer) |
+| Real email mode, sent | full email with link | `Mail sent: <subject>` only |
+| Real email mode, sending failed | full email with link, then `SMTP error: ...` | `SMTP error: ...` only; the local browser shows the demo box (section 2) |
+
+The `print` of the full email moved from the start of `send_mail()` into the demo branch. In real email mode,
+`Mail sent: <subject>` is printed only after the server accepted the message, so the console still shows that an
+email went out, without the link and without the address.
+
+### 7.5 Testing approach
+
+| Test | Idea | Before fix | After fix |
+|---|---|---|---|
+| `test_real_email_mode_does_not_print_the_link` | With an SMTP server configured, the console contains neither the link nor the body | Fail | Pass |
+| `test_demo_mode_still_prints_the_link` | Without SMTP, the console still shows the full email with the link | Pass | Pass (guard against over-correction) |
+
+The real mail server is replaced by `FakeSMTP`, a stand-in class that accepts the connection, `starttls()`,
+`login()` and the message without any network. pytest's `capsys` captures everything printed to the console,
+and the test checks that the reset link does not appear in it. Manual check: `TESTING.md` 6.11.
+
+### 7.6 Remaining risks
+
+- **Demo mode still prints the link.** This is intended for offline use on the developer's own computer;
+  a deployed system must configure SMTP (see 2.5).
+- **The SMTP login check** in the README (section 3.4) can print a line starting with `send: 'AUTH`, which contains
+  the encoded app password. It must not be shared (README, section 3).
+- **Error messages** from the mail server (`SMTP error: ...`) are printed unchanged. They do not contain the email,
+  but may contain the server name and the user name.
+
+---
+
+## 8. References (all sections)
 
 - OWASP Web Security Testing Guide, Testing for Account Enumeration and Guessable User Account:
   https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/03-Identity_Management_Testing/04-Testing_for_Account_Enumeration_and_Guessable_User_Account
@@ -642,3 +709,5 @@ fix the browser is sent to the login page.
 - US HIPAA Security Rule, 45 CFR 164.312(a)(2)(iii), automatic logoff: https://www.law.cornell.edu/cfr/text/45/164.312
 - Flask documentation, configuration: SECRET_KEY: https://flask.palletsprojects.com/en/stable/config/#SECRET_KEY
 - OWASP Secrets Management Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html
+- OWASP Logging Cheat Sheet (data to exclude from logs): https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
+- Django documentation, console email backend: https://docs.djangoproject.com/en/stable/topics/email/#console-backend
