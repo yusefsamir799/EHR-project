@@ -406,3 +406,40 @@ def test_session_without_login_time_is_not_accepted(app, clock):
         s["doctor_id"] = 1
         s["_csrf"] = CSRF
     assert not is_signed_in(c)
+
+# ------------------------------------------------------------------ REDIRECT AFTER LOGIN (?next=)
+# After login the app goes to the page in ?next=. Only pages on this site are allowed,
+# otherwise a link to the real login page could send the doctor to a fake site.
+def login_with_next(app, nxt):
+    """Sign in through /login?next=<nxt> and return where the app sends the browser."""
+    ehr.limiter.reset()  # many logins in a row: start the rate limit from zero
+    make_doctor(app, "dra")  # password is "x"
+    c = anon_client(app)
+    r = c.post(
+        "/login?next=" + nxt,
+        data={"_csrf": CSRF, "username": "dra", "password": "x"},
+    )
+    assert r.status_code == 302
+    return r.headers["Location"]
+
+
+@pytest.mark.parametrize(
+    "nxt",
+    [
+        "//evil.example",  # another site, without "https:"
+        "https://evil.example",  # another site
+        "/%09/evil.example",  # tab: dropped, so "/<tab>/evil" becomes "//evil"
+        "/%0A/evil.example",  # newline: not allowed in a header, crashed with 500
+        "/%5Cevil.example",  # backslash: some browsers read "/\" like "//"
+    ],
+    ids=["double-slash", "full-url", "tab", "newline", "backslash"],
+)
+def test_login_next_to_other_site_goes_to_patient_list(app, nxt):
+    assert login_with_next(app, nxt) == "/patients"
+
+
+@pytest.mark.parametrize(
+    "nxt", ["/sus", "/patients?q=Mueller"], ids=["page", "page-with-query"]
+)
+def test_login_next_to_own_page_is_kept(app, nxt):
+    assert login_with_next(app, nxt) == nxt
