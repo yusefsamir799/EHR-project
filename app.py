@@ -1,8 +1,8 @@
 """
-EhR (Electronic Health Record) web application for doctors to manage patient records.
-Buiilt with Flask, SQLite, and Python. Includes user authentication, patient CRUD operations, and SUS evaluation.
-Project for application of health informatics, Techniche Hochsule Deggendorf,2026
-Course Instructor: Prof. Dr. Mouzi Ge
+EHR Application of Health Informatics  (THD, Prof. Dr. Mouzhi Ge)
+Backend: Python + Flask + SQLite.  Frontend: HTML5, CSS3, Bootstrap 5, flatpickr.
+BASE = os.path.abspath(os.path.dirname(__file__))
+app = Flask(__name__)
 """
 
 import os, re, secrets, smtplib, sqlite3, uuid, threading, math, time
@@ -377,9 +377,6 @@ def register():
             if taken_username:
                 errs["username"] = "Username is already registered."
             elif existing_email:
-                # Do not reveal that this email is registered (account enumeration):
-                # the owner gets a notice by email, the page shows the same message
-                # as for a new account.
                 body = f"Hello Dr. {existing_email['full_name']},\n\nSomeone tried to register with your address. If this was you, sign in or reset your password."
                 send_mail_async(existing_email["email"], "Registration attempt", body)
                 flash(
@@ -405,9 +402,7 @@ def register():
         )
         db().commit()
         t = make_token(cur.lastrowid, "confirm", 48)
-        link = url_for(
-            "confirm", token=t, _external=True
-        )  # Demo mode: show the link on screen, only to a browser on this computer.
+        link = url_for("confirm", token=t, _external=True)
         body = f"Hello Dr. {f['full_name']},\n\nconfirm your registration:\n{link}\n\nValid for 48 hours."
         send_mail_async(f["email"], "Confirm your EHR account", body)
 
@@ -431,9 +426,7 @@ def confirm(token):
         flash("This confirmation link is invalid or expired.", "danger")
         return redirect(url_for("login"))
     db().execute("UPDATE doctors SET confirmed=1 WHERE id=?", (r["doctor_id"],))
-    db().execute(
-        "DELETE FROM tokens WHERE token=?", (token,)
-    )  # Delete the token after use, so the link works only once.
+    db().execute("DELETE FROM tokens WHERE token=?", (token,))
     db().commit()
     flash("Email confirmed. You can sign in now.", "success")
     return redirect(url_for("login"))
@@ -456,25 +449,21 @@ def login():
             )
             .fetchone()
         )
-        # Always run the slow hash check, also for unknown users (DUMMY_HASH), so the
-        # response time does not reveal whether an account exists.
+
         pw_hash = d["password_hash"] if d else DUMMY_HASH
         valid = check_password_hash(pw_hash, pw)
-        # One message for both cases: it does not reveal which part was wrong.
+
         if not d or not valid:
             errs["password"] = "Wrong username or password."
         elif not d["confirmed"]:
             errs["username"] = (
                 "Please confirm your email address first (check your inbox)."
             )
-        # New session at sign-in, so a session id set before login is never reused
-        # (session fixation)
         else:
             session.clear()
             session["doctor_id"] = d["id"]
             session["session_version"] = d["session_version"] or 0
             session["login_at"] = session["last_seen"] = epoch()
-            # Return to the page that required sign-in, but only pages on this site.
             nxt = request.args.get("next", "")
             return redirect(
                 nxt
@@ -510,7 +499,6 @@ def forgot():
                     ).format(link),
                     "info",
                 )
-        # Same message for known and unknown addresses (no account enumeration).
         flash("If this address is registered, a reset link has been sent.", "info")
         return redirect(url_for("login"))
     return render_template("forgot.html", errs={})
@@ -545,7 +533,6 @@ def reset(token):
 
 
 # ------------------------------------------------------------------ EHR CRUD
-# Options offered in the form. Only these values are stored (see parse_patient_form()).
 ALLERGY_OPTS = [
     "Penicillin",
     "Sulfonamides",
@@ -602,8 +589,6 @@ def parse_patient_form(old_image=None):
     """
     r, errs = request.form, {}
 
-    # Length limits keep records readable, stop accidental huge pastes and limit
-    # database growth. Names allow 100 characters for long or double names.
     def bad(field, msg):
         errs.setdefault(field, msg)
 
@@ -738,7 +723,6 @@ def parse_patient_form(old_image=None):
     return d, errs
 
 
-# Patient columns saved by create and edit (same names as the form fields).
 COLS = [
     "first_name",
     "last_name",
@@ -781,9 +765,6 @@ def bmi(p):
         return round(p["weight_kg"] / (p["height_cm"] / 100) ** 2, 1)
 
 
-# Only this doctor's patients. The search text is passed as a parameter (?),
-# never pasted into the SQL, so it cannot change the query (SQL injection).
-
 app.jinja_env.globals["bmi"] = bmi
 
 
@@ -805,9 +786,7 @@ def patient_create():
     if request.method == "POST":
         d, errs = parse_patient_form()
         if errs:
-            if d[
-                "image_file"
-            ]:  # Record not saved: delete the uploaded image (no orphan file).
+            if d["image_file"]:
                 try:
                     os.remove(os.path.join(app.config["UPLOAD_DIR"], d["image_file"]))
                 except OSError:
