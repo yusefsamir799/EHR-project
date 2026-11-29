@@ -9,12 +9,13 @@ Best practices used here:
 - We check the HTTP response AND the database row (did it really change?).
 - Happy path + invalid input + "other doctor" (authorization) cases.
 """
+
 import io
 import os
 import sqlite3
 import sys
 import tempfile
-import time 
+import time
 import pytest
 
 # Point the app at a throw-away database BEFORE importing it
@@ -31,9 +32,16 @@ PNG = bytes.fromhex(
     "0000000d49444154789c6360000002000001e221bc330000000049454e44ae426082"
 )
 VALID = {
-    "first_name": "Eva", "last_name": "Test", "dob": "1990-05-05", "gender": "Female",
-    "weight_kg": "60", "height_cm": "170", "bp_sys": "120", "bp_dia": "80",
-    "allergies": ["Latex", "Nuts"], "immunizations": ["Tetanus"],
+    "first_name": "Eva",
+    "last_name": "Test",
+    "dob": "1990-05-05",
+    "gender": "Female",
+    "weight_kg": "60",
+    "height_cm": "170",
+    "bp_sys": "120",
+    "bp_dia": "80",
+    "allergies": ["Latex", "Nuts"],
+    "immunizations": ["Tetanus"],
     "medical_history": "Asthma since childhood",
 }
 
@@ -42,10 +50,12 @@ VALID = {
 @pytest.fixture
 def app(tmp_path):
     """Fresh database + upload folder for every single test."""
-    ehr.app.config.update(TESTING=True,
-                          DATABASE=str(tmp_path / "test.db"),
-                          UPLOAD_DIR=str(tmp_path / "uploads"),
-                          SMTP_HOST="")  # demo mode: tests never send real email
+    ehr.app.config.update(
+        TESTING=True,
+        DATABASE=str(tmp_path / "test.db"),
+        UPLOAD_DIR=str(tmp_path / "uploads"),
+        SMTP_HOST="",
+    )  # demo mode: tests never send real email
     os.makedirs(ehr.app.config["UPLOAD_DIR"])
     ehr.init_db()
     yield ehr.app
@@ -56,7 +66,13 @@ def make_doctor(app, username):
     cur = con.execute(
         "INSERT INTO doctors(username,email,full_name,password_hash,confirmed,created_at) "
         "VALUES(?,?,?,?,1,'2026-01-01')",
-        (username, f"{username}@test.de", f"Dr {username}", generate_password_hash("x")))
+        (
+            username,
+            f"{username}@test.de",
+            f"Dr {username}",
+            generate_password_hash("x"),
+        ),
+    )
     con.commit()
     con.close()
     return cur.lastrowid
@@ -67,8 +83,11 @@ def logged_in_client(app, doctor_id):
     with c.session_transaction() as s:
         s["doctor_id"] = doctor_id
         s["_csrf"] = CSRF
-        s["login_at"] = s["last_seen"] = time.time()   # a fresh session (see the session time limits)
+        s["login_at"] = s["last_seen"] = (
+            time.time()
+        )  # a fresh session (see the session time limits)
     return c
+
 
 def anon_client(app):
     """A browser that is NOT logged in, but has a CSRF token (needed for every form)."""
@@ -76,6 +95,7 @@ def anon_client(app):
     with c.session_transaction() as s:
         s["_csrf"] = CSRF
     return c
+
 
 @pytest.fixture
 def doc_a(app):
@@ -103,23 +123,26 @@ def create_patient(client, **changes):
 # ------------------------------------------------------------------ CREATE
 def test_create_saves_all_fields(app, doc_a):
     r = create_patient(doc_a, image=(io.BytesIO(PNG), "scan.png"))
-    assert r.status_code == 302                       # redirect = success
+    assert r.status_code == 302  # redirect = success
     p = rows(app, "SELECT * FROM patients")[0]
     assert (p["first_name"], p["last_name"], p["gender"]) == ("Eva", "Test", "Female")
-    assert p["allergies"] == "Latex,Nuts"             # checkboxes stored
+    assert p["allergies"] == "Latex,Nuts"  # checkboxes stored
     assert p["weight_kg"] == 60.0
     assert os.path.exists(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))
 
 
-@pytest.mark.parametrize("field,value", [
-    ("first_name", ""),             # required
-    ("dob", "2900-01-01"),          # future date
-    ("dob", "05.05.1990"),          # wrong format (German style)   ← new
-    ("dob", ""),                    # missing                       ← new
-    ("gender", "Robot"),            # not a radio option
-    ("bp_sys", "999"),              # out of range
-    ("weight_kg", "abc"),           # not a number
-])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("first_name", ""),  # required
+        ("dob", "2900-01-01"),  # future date
+        ("dob", "05.05.1990"),  # wrong format (German style)   ← new
+        ("dob", ""),  # missing                       ← new
+        ("gender", "Robot"),  # not a radio option
+        ("bp_sys", "999"),  # out of range
+        ("weight_kg", "abc"),  # not a number
+    ],
+)
 def test_create_rejects_invalid_input(app, doc_a, field, value):
     create_patient(doc_a, **{field: value})
     assert rows(app, "SELECT * FROM patients") == []  # nothing saved
@@ -140,11 +163,13 @@ def test_create_requires_login(app):
     r = app.test_client().get("/patients/new")
     assert r.status_code == 302 and "/login" in r.location
 
+
 def test_create_image_too_large_rejected(app, doc_a):
-    big = b"x" * (6 * 1024 * 1024)                       # 6 MB
+    big = b"x" * (6 * 1024 * 1024)  # 6 MB
     r = create_patient(doc_a, image=(io.BytesIO(big), "big.png"))
-    assert r.status_code == 413                          # "Payload Too Large"
-    assert rows(app, "SELECT * FROM patients") == []     # nothing saved
+    assert r.status_code == 413  # "Payload Too Large"
+    assert rows(app, "SELECT * FROM patients") == []  # nothing saved
+
 
 def test_create_invalid_with_image_leaves_no_file(app, doc_a):
     create_patient(doc_a, bp_sys="999", image=(io.BytesIO(PNG), "x.png"))
@@ -179,17 +204,26 @@ def test_other_doctor_cannot_read(app, doc_a, doc_b):
 def test_update_changes_row(app, doc_a):
     create_patient(doc_a)
     pid = rows(app, "SELECT id FROM patients")[0]["id"]
-    r = doc_a.post(f"/patients/{pid}/edit", data={**VALID, "_csrf": CSRF, "last_name": "Neu"},
-                   content_type="multipart/form-data")
+    r = doc_a.post(
+        f"/patients/{pid}/edit",
+        data={**VALID, "_csrf": CSRF, "last_name": "Neu"},
+        content_type="multipart/form-data",
+    )
     assert r.status_code == 302
-    assert rows(app, "SELECT last_name FROM patients WHERE id=?", (pid,))[0]["last_name"] == "Neu"
+    assert (
+        rows(app, "SELECT last_name FROM patients WHERE id=?", (pid,))[0]["last_name"]
+        == "Neu"
+    )
 
 
 def test_other_doctor_cannot_update(app, doc_a, doc_b):
     create_patient(doc_a)
     pid = rows(app, "SELECT id FROM patients")[0]["id"]
-    r = doc_b.post(f"/patients/{pid}/edit", data={**VALID, "_csrf": CSRF, "last_name": "Hacked"},
-                   content_type="multipart/form-data")
+    r = doc_b.post(
+        f"/patients/{pid}/edit",
+        data={**VALID, "_csrf": CSRF, "last_name": "Hacked"},
+        content_type="multipart/form-data",
+    )
     assert r.status_code == 404
     assert rows(app, "SELECT last_name FROM patients")[0]["last_name"] == "Test"
 
@@ -199,20 +233,25 @@ def test_other_doctor_cannot_update(app, doc_a, doc_b):
 # Rule after the fix: validate -> save to database -> only then delete old files.
 # Each test checks BOTH storage places: the name in the database AND the file on disk.
 
+
 def image_files(app):
     """Set of all file names in the uploads folder."""
     return set(os.listdir(app.config["UPLOAD_DIR"]))
 
 
 def image_of(app, pid):
-    return rows(app, "SELECT image_file FROM patients WHERE id=?", (pid,))[0]["image_file"]
+    return rows(app, "SELECT image_file FROM patients WHERE id=?", (pid,))[0][
+        "image_file"
+    ]
 
 
 def edit(client, pid, **changes):
     # A real browser always sends the file field, empty if no file was chosen.
     changes.setdefault("image", (io.BytesIO(b""), ""))
     data = {**VALID, **changes, "_csrf": CSRF}
-    return client.post(f"/patients/{pid}/edit", data=data, content_type="multipart/form-data")
+    return client.post(
+        f"/patients/{pid}/edit", data=data, content_type="multipart/form-data"
+    )
 
 
 @pytest.fixture
@@ -220,40 +259,43 @@ def patient_with_image(app, doc_a):
     """Arrange step shared by all image tests: one patient that has one image."""
     create_patient(doc_a, image=(io.BytesIO(PNG), "old.png"))
     p = rows(app, "SELECT id, image_file FROM patients")[0]
-    assert image_files(app) == {p["image_file"]}          # sanity check: exactly 1 file
+    assert image_files(app) == {p["image_file"]}  # sanity check: exactly 1 file
     return p["id"], p["image_file"]
 
-#test_edit_without_image_field_does_not_crash
+
+# test_edit_without_image_field_does_not_crash
 def test_edit_without_image_field_does_not_crash(app, doc_a, patient_with_image):
     pid, old_img = patient_with_image
-    r = doc_a.post(f"/patients/{pid}/edit", data={**VALID, "_csrf": CSRF, "remove_image": "1"})
-    assert r.status_code == 302                # saved, no 500 error
-    assert image_of(app, pid) is None          # the image was removed as requested
+    r = doc_a.post(
+        f"/patients/{pid}/edit", data={**VALID, "_csrf": CSRF, "remove_image": "1"}
+    )
+    assert r.status_code == 302  # saved, no 500 error
+    assert image_of(app, pid) is None  # the image was removed as requested
 
 
 # Situation A: new image + invalid form
 def test_A_failed_edit_keeps_old_image(app, doc_a, patient_with_image):
     pid, old_img = patient_with_image
     r = edit(doc_a, pid, bp_sys="999", image=(io.BytesIO(PNG), "new.png"))
-    assert r.status_code == 200                           # form shown again, not saved
-    assert image_of(app, pid) == old_img                  # database unchanged
-    assert old_img in image_files(app)                    # old file still on disk
+    assert r.status_code == 200  # form shown again, not saved
+    assert image_of(app, pid) == old_img  # database unchanged
+    assert old_img in image_files(app)  # old file still on disk
 
 
 def test_A_failed_edit_leaves_no_orphan_file(app, doc_a, patient_with_image):
     pid, old_img = patient_with_image
     edit(doc_a, pid, bp_sys="999", image=(io.BytesIO(PNG), "new.png"))
-    assert image_files(app) == {old_img}                  # the new upload was cleaned up
+    assert image_files(app) == {old_img}  # the new upload was cleaned up
 
 
 # Situation B: new image + valid form
 def test_B_replace_image_deletes_old_file(app, doc_a, patient_with_image):
     pid, old_img = patient_with_image
     r = edit(doc_a, pid, image=(io.BytesIO(PNG), "new.png"))
-    assert r.status_code == 302                           # saved
+    assert r.status_code == 302  # saved
     new_img = image_of(app, pid)
-    assert new_img != old_img                             # database points to the new image
-    assert image_files(app) == {new_img}                  # old file gone, new file there
+    assert new_img != old_img  # database points to the new image
+    assert image_files(app) == {new_img}  # old file gone, new file there
     assert doc_a.get(f"/patients/{pid}/image").status_code == 200
 
 
@@ -271,8 +313,8 @@ def test_C2_remove_image_deletes_file(app, doc_a, patient_with_image):
     pid, _ = patient_with_image
     r = edit(doc_a, pid, remove_image="1")
     assert r.status_code == 302
-    assert image_of(app, pid) is None                     # database: no image
-    assert image_files(app) == set()                      # file deleted
+    assert image_of(app, pid) is None  # database: no image
+    assert image_files(app) == set()  # file deleted
     assert doc_a.get(f"/patients/{pid}/image").status_code == 404
 
 
@@ -285,16 +327,16 @@ def test_edit_without_new_image_keeps_image(app, doc_a, patient_with_image):
     assert image_files(app) == {old_img}
 
 
-
 def test_replace_image_when_old_file_missing(app, doc_a):
     create_patient(doc_a, image=(io.BytesIO(PNG), "old.png"))
     p = rows(app, "SELECT id, image_file FROM patients")[0]
-    os.remove(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))      
+    os.remove(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))
     r = edit(doc_a, p["id"], image=(io.BytesIO(PNG), "new.png"))
-    assert r.status_code == 302                                             
+    assert r.status_code == 302
     new_img = image_of(app, p["id"])
-    assert new_img != p["image_file"]                                       
-    assert image_files(app) == {new_img}                                    
+    assert new_img != p["image_file"]
+    assert image_files(app) == {new_img}
+
 
 # ------------------------------------------------------------------ DELETE
 def test_delete_removes_row_and_image(app, doc_a):
@@ -305,26 +347,29 @@ def test_delete_removes_row_and_image(app, doc_a):
     assert rows(app, "SELECT * FROM patients") == []
     assert not os.path.exists(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))
 
+
 def test_delete_patient_when_image_file_missing(app, doc_a):
     create_patient(doc_a, image=(io.BytesIO(PNG), "scan.png"))
     p = rows(app, "SELECT id, image_file FROM patients")[0]
-    os.remove(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))   
+    os.remove(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))
     r = doc_a.post(f"/patients/{p['id']}/delete", data={"_csrf": CSRF})
-    assert r.status_code == 302                       
-    assert rows(app, "SELECT * FROM patients") == []    
+    assert r.status_code == 302
+    assert rows(app, "SELECT * FROM patients") == []
 
 
 def test_delete_needs_post(app, doc_a):
     create_patient(doc_a)
     pid = rows(app, "SELECT id FROM patients")[0]["id"]
-    assert doc_a.get(f"/patients/{pid}/delete").status_code == 405   
+    assert doc_a.get(f"/patients/{pid}/delete").status_code == 405
     assert len(rows(app, "SELECT * FROM patients")) == 1
 
 
 def test_other_doctor_cannot_delete(app, doc_a, doc_b):
     create_patient(doc_a)
     pid = rows(app, "SELECT id FROM patients")[0]["id"]
-    assert doc_b.post(f"/patients/{pid}/delete", data={"_csrf": CSRF}).status_code == 404
+    assert (
+        doc_b.post(f"/patients/{pid}/delete", data={"_csrf": CSRF}).status_code == 404
+    )
     assert len(rows(app, "SELECT * FROM patients")) == 1
 
 
@@ -333,21 +378,25 @@ def test_age_invalid_date_returns_none():
     assert ehr.age("not a date") is None
     assert ehr.age("2000-01-01") == 26
 
-#------------------------------------------------------------------row image delete
+
+# ------------------------------------------------------------------row image delete
 def test_failed_delete_keeps_image(app, doc_a):
     create_patient(doc_a, image=(io.BytesIO(PNG), "scan.png"))
     p = rows(app, "SELECT id, image_file FROM patients")[0]
     con = sqlite3.connect(app.config["DATABASE"])
-    con.execute("CREATE TRIGGER block_delete BEFORE DELETE ON patients "
-                "BEGIN SELECT RAISE(ABORT, 'simulated database error'); END")
+    con.execute(
+        "CREATE TRIGGER block_delete BEFORE DELETE ON patients "
+        "BEGIN SELECT RAISE(ABORT, 'simulated database error'); END"
+    )
     con.commit()
     con.close()
     with pytest.raises(sqlite3.IntegrityError):
         doc_a.post(f"/patients/{p['id']}/delete", data={"_csrf": CSRF})
     assert len(rows(app, "SELECT * FROM patients")) == 1
-    assert os.path.exists(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))     
+    assert os.path.exists(os.path.join(app.config["UPLOAD_DIR"], p["image_file"]))
 
-#------------------------------------------------------------------ wrong image type
+
+# ------------------------------------------------------------------ wrong image type
 def test_create_with_wrong_image_type_shows_error(app, doc_a):
     r = create_patient(doc_a, image=(io.BytesIO(b"just text"), "notes.txt"))
     assert r.status_code == 200
@@ -361,4 +410,3 @@ def test_edit_with_wrong_image_type_keeps_old_image(app, doc_a, patient_with_ima
     assert r.status_code == 200
     assert "Image must be PNG, JPG, GIF or WEBP." in r.get_data(as_text=True)
     assert image_of(app, pid) == old_img
-           

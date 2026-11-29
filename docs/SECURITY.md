@@ -132,11 +132,11 @@ The difference is enough to tell registered from unregistered addresses.
 ### 1.3 Cause
 
 ```python
-if d:                                   # email belongs to a doctor
+if d:  # email belongs to a doctor
     t = make_token(d["id"], "reset", 1)
     link = url_for("reset", token=t, _external=True)
     mail_and_flash(email, "Reset your EHR password", body, link)
-else:                                   # unknown email
+else:  # unknown email
     flash("If this address is registered, a reset link has been sent.", "info")
 return redirect(url_for("login"))
 ```
@@ -148,13 +148,18 @@ but the `if` branch called `mail_and_flash()`, which always shows
 ### 1.4 Fix
 
 ```python
-if d:                                   # email belongs to a doctor
+if d:  # email belongs to a doctor
     t = make_token(d["id"], "reset", 1)
     link = url_for("reset", token=t, _external=True)
     body = f"Hello Dr. {d['full_name']}, ... {link} ..."
     if not send_mail(email, "Reset your EHR password", body):
-        flash(f'Demo mode (no SMTP configured). Email link: <a href="{link}">{link}</a>', "info")
-flash("If this address is registered, a reset link has been sent.", "info")   # every request
+        flash(
+            f'Demo mode (no SMTP configured). Email link: <a href="{link}">{link}</a>',
+            "info",
+        )
+flash(
+    "If this address is registered, a reset link has been sent.", "info"
+)  # every request
 return redirect(url_for("login"))
 ```
 
@@ -173,11 +178,19 @@ Only the owner of the address learns whether an account exists, by receiving the
 
 ```python
 def test_forgot_same_message_for_known_and_unknown_email(app, monkeypatch):
-    monkeypatch.setattr(ehr, "send_mail", lambda to, subject, body: True)   # simulate a working SMTP server
-    make_doctor(app, "dra")                                                  # registered email: dra@test.de
+    monkeypatch.setattr(
+        ehr, "send_mail", lambda to, subject, body: True
+    )  # simulate a working SMTP server
+    make_doctor(app, "dra")  # registered email: dra@test.de
     c = anon_client(app)
-    known = c.post("/forgot", data={"_csrf": CSRF, "email": "dra@test.de"}, follow_redirects=True).data
-    unknown = c.post("/forgot", data={"_csrf": CSRF, "email": "nobody@test.de"}, follow_redirects=True).data
+    known = c.post(
+        "/forgot", data={"_csrf": CSRF, "email": "dra@test.de"}, follow_redirects=True
+    ).data
+    unknown = c.post(
+        "/forgot",
+        data={"_csrf": CSRF, "email": "nobody@test.de"},
+        follow_redirects=True,
+    ).data
     assert b"If this address is registered" in known
     assert b"If this address is registered" in unknown
     assert b"dra@test.de" not in known
@@ -243,10 +256,15 @@ def is_local_request():
     """True only when the browser runs on the same computer as the app."""
     return request.remote_addr in ("127.0.0.1", "::1")
 
+
 def show_demo_link(link):
     """Demo mode: show the email link on screen, but only to a browser on this computer."""
     if is_local_request():
-        flash(f'Demo mode (no SMTP configured). Email link: <a href="{link}">{link}</a>', "info")
+        flash(
+            f'Demo mode (no SMTP configured). Email link: <a href="{link}">{link}</a>',
+            "info",
+        )
+
 
 def mail_and_flash(to, subject, body, link):
     if send_mail(to, subject, body):
@@ -254,7 +272,9 @@ def mail_and_flash(to, subject, body, link):
     elif is_local_request():
         show_demo_link(link)
     else:
-        flash("The email could not be sent. Please contact the administrator.", "warning")
+        flash(
+            "The email could not be sent. Please contact the administrator.", "warning"
+        )
 ```
 
 In `forgot()`, the demo branch calls `show_demo_link(link)`. A remote browser therefore sees only the
@@ -429,7 +449,9 @@ def count_hash_checks(monkeypatch):
     """Replace check_password_hash with a wrapper that records every call."""
     calls = []
     real = ehr.check_password_hash
-    monkeypatch.setattr(ehr, "check_password_hash", lambda h, p: calls.append(h) or real(h, p))
+    monkeypatch.setattr(
+        ehr, "check_password_hash", lambda h, p: calls.append(h) or real(h, p)
+    )
     return calls
 ```
 

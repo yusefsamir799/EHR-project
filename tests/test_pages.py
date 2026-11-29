@@ -1,13 +1,36 @@
 """Loads every page and checks: valid-looking HTML, labels that point to nothing,
 and that patient names are escaped.   Run:  python -m pytest tests/test_pages.py -v"""
+
 import re
 from html.parser import HTMLParser
 
 import pytest
 
-from test_crud import app, make_doctor, logged_in_client, CSRF, VALID, rows, create_patient  # noqa: F401
+from test_crud import (
+    app,
+    make_doctor,
+    logged_in_client,
+    CSRF,
+    VALID,
+    rows,
+    create_patient,
+)  # noqa: F401
 
-VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+VOID = {
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "source",
+    "track",
+    "wbr",
+}
 
 
 class Checker(HTMLParser):
@@ -51,7 +74,16 @@ def check(html, where):
     assert not problems, f"{where}: {problems}"
 
 
-PUBLIC = ["/", "/ehr-info", "/about", "/register", "/login", "/forgot", "/sus", "/sus/results"]
+PUBLIC = [
+    "/",
+    "/ehr-info",
+    "/about",
+    "/register",
+    "/login",
+    "/forgot",
+    "/sus",
+    "/sus/results",
+]
 
 
 @pytest.mark.parametrize("url", PUBLIC)
@@ -66,7 +98,12 @@ def test_logged_in_pages_are_clean(app):
     c = logged_in_client(app, did)
     create_patient(c)
     pid = rows(app, "SELECT id FROM patients")[0][0]
-    for url in ["/patients", "/patients/new", f"/patients/{pid}", f"/patients/{pid}/edit"]:
+    for url in [
+        "/patients",
+        "/patients/new",
+        f"/patients/{pid}",
+        f"/patients/{pid}/edit",
+    ]:
         r = c.get(url)
         assert r.status_code == 200, url
         check(r.get_data(as_text=True), url)
@@ -75,7 +112,7 @@ def test_logged_in_pages_are_clean(app):
 def test_patient_name_is_escaped(app):
     did = make_doctor(app, "xsscheck")
     c = logged_in_client(app, did)
-    evil = '<script>alert(1)</script>'
+    evil = "<script>alert(1)</script>"
     create_patient(c, first_name=evil)
     pid = rows(app, "SELECT id FROM patients")[0][0]
     for url in ["/patients", f"/patients/{pid}", f"/patients/{pid}/edit"]:
