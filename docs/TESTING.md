@@ -104,7 +104,7 @@ runs in a few seconds, so it can be run before every commit.
 | Double | Idea | Example |
 |---|---|---|
 | **Stub** | Replace a dependency with a fixed answer | `send_mail` replaced by a function that returns `True`, to simulate a working email server without network or account |
-| **Spy** | Wrap the real function and record its calls | `check_password_hash` wrapped to count calls in the timing tests |
+| **Spy** | Wrap the real function and record its calls | `check_password_hash` (login) and `generate_password_hash` (registration) wrapped to count calls in the timing tests |
 | **Environment simulation** | Change request properties | `environ_base={"REMOTE_ADDR": "203.0.113.5"}` simulates a browser on another computer |
 | **Fake clock** | Replace the time function with one the test controls | `epoch()` replaced by a clock that the test moves forward (`clock.now += 31 * MIN`), to test the session time limits without waiting |
 | **Fake object** | Replace a dependency with a small working stand-in | `FakeSMTP` accepts the connection, `starttls()`, `login()` and the message without any network, so real email mode can be tested |
@@ -240,6 +240,17 @@ Each table lists the idea of the test and the technique it uses (section 2).
 | `test_create_with_wrong_image_type_shows_error` | A text file as image: the form comes back with the message and nothing is saved | Negative, regression (bug 13) |
 | `test_edit_with_wrong_image_type_keeps_old_image` | A text file as image when editing: message shown and the patient keeps the old image | Negative, regression (bug 13) |
 
+**Image content**
+
+The tests use minimal byte sequences with the correct start bytes ("magic number") of each format, and an
+HTML text named `photo.png` as the fake.
+
+| Test | Idea | Technique |
+|---|---|---|
+| `test_create_with_fake_png_shows_error` | An HTML file named `photo.png`: message under the field, no record, no file in the upload folder | Security, negative, regression (bug 23) |
+| `test_edit_with_fake_png_keeps_old_image` | The same when editing: the old image stays, the fake is not stored | Security, negative, regression (bug 23) |
+| `test_real_image_is_saved_with_ending_of_its_content` (5 cases) | PNG, JPG, GIF and WEBP are accepted; a JPEG named `.png` is stored as `.jpg` | Parametrised, equivalence partitioning, guard against over-correction |
+
 **Delete**
 
 | Test | Idea | Technique |
@@ -286,6 +297,10 @@ Each table lists the idea of the test and the technique it uses (section 2).
 | `test_app_does_not_use_the_public_default_secret_key` | The running app does not use `dev-only-change-me` | Security, regression |
 | `test_real_email_mode_does_not_print_the_link` | With an SMTP server configured, the console shows neither the reset link nor the email body | Security, fake object (`FakeSMTP`), output capture (`capsys`), regression (bug 20) |
 | `test_demo_mode_still_prints_the_link` | Without SMTP, the console still shows the full email with the link | Guard against over-correction, output capture |
+| `test_register_existing_email_still_computes_a_password_hash` | Registering with an existing email also computes one password hash, so both paths take the same time | Security, spy, cause instead of symptom, regression (bug 24) |
+| `test_register_new_email_computes_password_hash_once` | A new email computes exactly one hash, not two | Guard against over-correction, spy |
+| `test_login_next_to_other_site_goes_to_patient_list` (5 cases) | `?next=` with a double slash, a full URL, a tab, a newline or a backslash leads to the patient list after login | Parametrised, security (open redirect), regression (bug 21) |
+| `test_login_next_to_own_page_is_kept` (2 cases) | `?next=/sus` and `?next=/patients?q=Mueller` are kept | Guard against over-correction |
 
 ### 5.3 Patient data validation (`tests/test_validation.py`)
 
@@ -402,6 +417,18 @@ duplicate `id`, no `<label for>` that points to a missing field, and patient nam
 | `test_public_pages_are_clean` (per public page) | Home, info, about, register, login, forgot password and the SUS pages are well-formed | Parametrised, static check |
 | `test_logged_in_pages_are_clean` | The pages for a signed-in doctor (patient list, form, record) are well-formed | Static check |
 | `test_patient_name_is_escaped` | A name containing HTML is shown as text, not executed | Security (cross-site scripting) |
+
+### 5.8 Suggested password (`tests/test_password_suggestion.py`)
+
+Added with PR #32. The suggestion is random, so each test checks 500 suggestions instead of one.
+
+| Test | Idea | Technique |
+|---|---|---|
+| `test_suggestion_has_14_characters` | Every suggestion has exactly 14 characters | Repeated sampling |
+| `test_suggestion_has_all_character_types` | Lower case, upper case, digit and symbol in every suggestion | Repeated sampling |
+| `test_suggestion_is_accepted_by_the_password_rules` | `password_problems()` finds nothing to complain about | Consistency between two functions |
+| `test_suggestion_is_random_not_from_a_word_list` | 500 suggestions, no repeats, none in the old `Word-Word-` pattern | Security, regression (bug 22) |
+| `test_suggestion_has_no_characters_that_break_html` | No `"`, `'`, `<`, `>`, backslash or space, which could break the field in the page | Robustness |
 
 ## 6. Manual tests
 
@@ -537,6 +564,33 @@ The automatic tests use a fake clock. To see the real behaviour without waiting 
 
 Result: Pass in both modes.
 
+### 6.12 Redirect after login (open redirect)
+
+`example.com` is a domain reserved for tests, so nothing harmful is opened. Use a new private window
+(Ctrl+Shift+N) for each step, so you are signed out.
+
+| Address | Before the fix (main up to #30) | After the fix |
+|---|---|---|
+| `http://127.0.0.1:5000/login?next=/%09/example.com` | after signing in: example.com opens | patient list |
+| `http://127.0.0.1:5000/login?next=/%0A/example.com` | after signing in: error 500 | patient list |
+| `http://127.0.0.1:5000/login?next=//example.com` | patient list (already blocked) | patient list |
+| `http://127.0.0.1:5000/patients/new` (signed out) | login page, then the form | login page, then the form |
+
+Developer tools (F12, Network, the `login` request with status 302) show the target in the `Location` header.
+More than 5 sign-ins per minute are refused by the rate limit.
+
+Result: Pass.
+
+### 6.13 Upload of a renamed file
+
+1. Create a text file `fake.png` with the content `<html>hello</html>`.
+2. Upload it as the image of a new patient: the message "The file is not a valid PNG, JPG, GIF or WEBP image."
+   appears under the field, and no patient is created.
+3. Edit a patient with an image and upload `fake.png`: same message, the old image stays.
+4. Upload a real photo: it is saved and shown.
+
+Result: Pass.
+
 ## 7. Bugs found and fixed
 
 | # | Bug | Root cause | Found by | Test(s) | Pull request |
@@ -560,7 +614,12 @@ Result: Pass in both modes.
 | 17 | Sessions created before the `session_version` update were not logged out by a password reset | The check was skipped when the session had no `session_version` | Code review | `test_reset_logs_out_session_without_version` | #20 |
 | 18 | The end-to-end script was not run by pytest and hid bug 13 | Renamed to `manual_test_ehr.py` in PR #17 | Code review of PR #17 | `tests/test_ehr.py` | #20 |
 | 19 | The session cookie was signed with the public key `dev-only-change-me` when `SECRET_KEY` was not set, so anyone could forge a session and sign in as any doctor without a password | Default value written in the code | Code review | `test_secret_key_*`, `test_app_does_not_use_the_public_default_secret_key`, manual test 6.10 | #27 |
-| 20 | In real email mode, every confirmation and reset link was also printed to the server console, so anyone who could see the console or its logs could take over an account | The full email was printed at the start of `send_mail()`, before the mode was checked | Code review | `test_real_email_mode_does_not_print_the_link`, `test_demo_mode_still_prints_the_link`, manual test 6.11 | this change |
+| 20 | In real email mode, every confirmation and reset link was also printed to the server console, so anyone who could see the console or its logs could take over an account | The full email was printed at the start of `send_mail()`, before the mode was checked | Code review | `test_real_email_mode_does_not_print_the_link`, `test_demo_mode_still_prints_the_link`, manual test 6.11 | #28 |
+| 21 | `?next=/%09/evil.example` sent the doctor to another website after login (open redirect, usable for phishing); `?next=/%0A/...` crashed the login with HTTP 500 | The check saw the tab and approved the value; the tab was removed afterwards, leaving `//evil.example` | Testing the backslash case of finding 8 (`FIXES.md`) | `test_login_next_*`, manual test 6.12 | #31 |
+| 22 | The suggested password had only 90,720 possible values (two words from a list of 12, a number, a symbol) | Fixed pattern instead of random characters | Code review | `tests/test_password_suggestion.py` | #32 |
+| 23 | An HTML file renamed to `photo.png` was accepted and stored as an image | Only the file ending was checked, and it is chosen by the uploader | Security review before the ethical hacking test | `test_*_fake_png_*`, `test_real_image_is_saved_with_ending_of_its_content`, manual test 6.13 | #33 |
+| 24 | Registering with an existing email answered about 60 ms faster than with a new one, revealing registered emails | Only the new-email path computed the password hash | Code review (open point in `SECURITY.md` 3.4) | `test_register_*_password_hash*` | #33 |
+| 25 | `requirements.txt` allowed any version of Flask-Limiter and any future Flask; a new major version could break rate limiting without a code change | No version bounds | Code review | `pip install -r requirements.txt` and full test suite with the tested versions | #33 |
 
 Bugs 2 and 4 were found by searching for the same pattern as an earlier bug elsewhere in the code.
 This is a standard practice after any fix: a cause found once often exists in similar code.
@@ -617,7 +676,7 @@ and two cleanup branches that cannot occur in practice. Response times are not m
 - Real email delivery is tested manually only.
 - Patient data: abnormal values are not yet highlighted (soft warning); the database has no `CHECK`
   constraints; the text fields have no `maxlength` in the browser (only the server limits them); image content
-  is not checked, only the file extension.
+  is checked only by its first bytes, and images are not re-encoded.
 
 ## 10. References
 
@@ -626,3 +685,5 @@ and two cleanup branches that cannot occur in practice. Response times are not m
 - OWASP Web Security Testing Guide: https://owasp.org/www-project-web-security-testing-guide/
 - pytest documentation, monkeypatch: https://docs.pytest.org/en/stable/how-to/monkeypatch.html
 - coverage.py: https://coverage.readthedocs.io/
+- OWASP File Upload Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+- OWASP Unvalidated Redirects and Forwards Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html

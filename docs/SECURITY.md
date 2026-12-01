@@ -12,20 +12,23 @@ A short summary is in the Security notes section of the README.
 | Requests | CSRF token on every POST; logout and delete only via POST | Implemented |
 | Access control | Every patient record and image is checked against the logged-in doctor (`own_patient_or_404()`) | Implemented |
 | Database | Parameterised SQL everywhere | Implemented |
-| Uploads | File type whitelist, random file names, 5 MB limit | Implemented |
+| Uploads | File type whitelist, content check (magic number), file stored with the ending of its real content, random file names, 5 MB limit | Content check fixed, see section 9 |
 | Account links | Confirmation (48 h) and reset (1 h) tokens expire and are single-use | Implemented |
 | Usernames | Case-insensitive at registration and login | Implemented |
 | Forgot password | Same response for every email address (no user enumeration) | Fixed, see section 1 |
 | Credentials | SMTP app password only in environment variables, never in the repository | Implemented |
 | Demo mode | Links shown on screen only to a browser on the same computer | Fixed, see section 2 |
 | Login messages | Unknown user, wrong password and unconfirmed account with wrong password get the same message | Checked, see section 3 |
-| Registration | An existing email gets the same answer as a new one; a taken username is still reported | Email fixed, username a known limitation, see section 3.4 |
+| Registration | An existing email gets the same answer and the same response time as a new one; a taken username is still reported | Email fixed (message: section 3, time: section 4.8), username a known limitation, see section 3.4 |
 | Login timing | Password hash is checked for every login attempt, also for unknown users | Fixed, see section 4 |
 | Login and forgot password | Rate limiting: 5 attempts (POST) per minute per IP address and username or email | Implemented, see section 3.4 |
 | Password reset | Older sessions are signed out after a reset (`session_version`) | Implemented |
 | Session time limits | Signed out after 30 minutes without activity and 12 hours after signing in | Implemented, see section 5 |
 | Secret key | The key that signs the session cookie comes from the environment or is generated randomly at every start; the public default key is no longer used | Fixed, see section 6 |
 | Server console | In real email mode the console shows only the subject of a sent email, never the body or the link; demo mode still prints the full email | Fixed, see section 7 |
+| Redirect after login | `?next=` is followed only to pages on this site; other sites, backslashes and control characters lead to the patient list | Fixed, see section 8 |
+| Suggested password | Random, 14 characters, all character types (about 2^86 possibilities instead of 90,720) | Fixed, see section 10 |
+| Dependencies | Flask and Flask-Limiter limited to the tested major versions in `requirements.txt` | Fixed, see section 11 |
 
 ---
 
@@ -351,9 +354,8 @@ changes (for example, swapping the order of the two checks).
 - **Response time at login:** fixed, see section 4.
 - **Response time at forgot password:** emails are now sent in a background thread (PR #17), so the response
   no longer waits for the mail server. Not covered by an automated test.
-- **Response time at registration:** a new email takes longer than an existing one, because only a new
-  registration computes the password hash (about 60 ms). The difference is small but measurable; the fix is
-  the same as at login (compute a hash in both branches).
+- **Response time at registration:** fixed, see section 4.8. Before the fix, a new email took about 60 ms
+  longer than an existing one, because only a new registration computed the password hash.
 - **Rate limiting:** both paths are limited to 5 attempts (POST) per minute per IP address and username or email. The limit is not shared between server processes.
 
 ---
@@ -480,13 +482,41 @@ The difference fell from about 63 ms to below 1 ms, which is within normal measu
 
 ### 4.7 Remaining risks
 
-- **Forgot password with real SMTP:** a request for a registered address waits for the email to be sent,
-  an unknown address is answered immediately. The industry solution is to send emails in the background
-  (job queue), so the response does not wait for delivery. Not implemented in this project.
+- **Forgot password with real SMTP:** emails are sent in a background thread (PR #17), so the response no
+  longer waits for the mail server. A production system would use a job queue, which also retries failed
+  deliveries. Not covered by an automated test.
 - **Rate limiting:** login and forgot password allow 5 attempts per minute per IP address and username or email. This adds a second layer on top of the small timing signal.
 - **Future change of the hashing method:** if a later Werkzeug version uses a different default, old stored
   hashes could take a different time than the new dummy hash. Re-hashing passwords at the next successful
   login would close this gap.
+
+### 4.8 Same gap at registration (PR #33)
+
+**Gap.** Registration had the same timing side channel as login. Both paths showed the same message
+(section 3), but only a new email computed the password hash:
+
+| Email | Work done | Response |
+|---|---|---|
+| New | Password hash (about 60 ms), account, token, email | slow |
+| Already registered | Notice to the owner, no hash | fast |
+
+An attacker could register with a doctor's address and measure: a fast answer meant "already registered".
+
+**Fix.** `register()` computes the hash right after the form is valid, **before** it decides which path to
+take. Both paths now do the same slow work; for a new email the hash is stored, for an existing email it is
+discarded. The new account uses the same hash value, so the password is hashed exactly once.
+
+**Testing approach.** Measuring milliseconds in a test is unreliable (the result depends on the load of the
+computer). As in 4.4, a spy replaces `generate_password_hash` and counts its calls, which tests the cause of
+the delay instead of the delay itself.
+
+| Test | Idea | Before fix | After fix |
+|---|---|---|---|
+| `test_register_existing_email_still_computes_a_password_hash` | An existing email also computes one hash | Fail (0 calls) | Pass |
+| `test_register_new_email_computes_password_hash_once` | A new email computes exactly one hash, not two | Pass | Pass (guard against over-correction) |
+
+**Remaining risk.** The new-email path still writes the account and a token to the database (a few
+milliseconds). This is far below normal network jitter and not practically measurable.
 
 ## 5. Session time limits (automatic logoff)
 
@@ -717,7 +747,204 @@ and the test checks that the reset link does not appear in it. Manual check: `TE
 
 ---
 
-## 8. References (all sections)
+## 8. Redirect after login (open redirect)
+
+### 8.1 What `?next=` does
+
+A visitor who opens a protected page without being signed in is sent to the login page, and the page they
+wanted is remembered in the address: `/login?next=/patients/7`. After signing in, the app redirects there.
+This is convenient and common, but the value comes from the link, and anyone can write a link.
+
+### 8.2 Security gap
+
+The check accepted every value that starts with `/` but not with `//`, because a browser reads `//host` as
+"another website" (RFC 3986, network-path reference). Two values passed the check anyway:
+
+| `?next=` | What the check saw | What the browser received | Effect |
+|---|---|---|---|
+| `/%09/evil.example` | `/`, tab, `/evil.example`: not `//`, accepted | the tab removed (URL standard): `//evil.example` | redirect to another website |
+| `/%0A/evil.example` | `/`, newline, ...: accepted | a newline is not allowed in an HTTP header | login crashed with HTTP 500 |
+| `/%5Cevil.example` | `/\evil.example`: accepted | Flask encodes the backslash, the browser stays on the site | not exploitable today |
+
+The cause: the check looked at the text **before** the tab was removed, the browser used it **after**.
+Finding 8 in `FIXES.md` assumed the backslash was the gap; testing showed that the tab was.
+
+### 8.3 Why it matters in healthcare
+
+An attacker sends a doctor a link to the **real** login page with a foreign destination, for example
+"Your session has expired, please sign in again". The doctor checks the address (correct), signs in on the real
+page, and is redirected to a copy of the login page that says "Wrong password". The second password entry goes
+to the attacker, who then has access to health data (GDPR Article 9). An open redirect makes phishing
+convincing because it abuses the trust in the real address.
+
+### 8.4 Industry practice
+
+- **Allow only known destinations:** relative paths on the same site, or a fixed list of pages
+  (OWASP Unvalidated Redirects and Forwards Cheat Sheet).
+- **Check the value the browser will use:** reject characters that browsers remove or interpret
+  (tab, newline, backslash) instead of trying to predict the cleanup.
+- **Safe default:** if the destination is not allowed, go to a fixed start page instead of showing an error.
+
+### 8.5 Applied fix
+
+New function `safe_next(nxt)`. The destination is used only if
+
+1. it starts with exactly one `/` (a page on this site), and
+2. it contains no backslash and no control character (ASCII 0 to 31 and 127, e.g. tab and newline).
+
+Otherwise the doctor goes to the patient list. The doctor is signed in either way; only the destination changes.
+The app itself creates `?next=` only from the requested path (`login_required`), so every value it produces
+passes the check.
+
+### 8.6 Testing approach
+
+| Test | Cases | Before fix | After fix |
+|---|---|---|---|
+| `test_login_next_to_other_site_goes_to_patient_list` | double slash, full URL, tab, newline, backslash | tab, newline and backslash failed | Pass |
+| `test_login_next_to_own_page_is_kept` | `/sus`, `/patients?q=Mueller` | Pass | Pass (guard against over-correction) |
+
+The tests read the `Location` header of the redirect, i.e. exactly what the browser would receive.
+Manual check with a harmless test domain: `TESTING.md` 6.12.
+
+### 8.7 Remaining risks
+
+- A full link to the app itself (`?next=https://<own server>/patients`) is also rejected; the doctor lands on
+  the patient list. The app never creates such links.
+- The app remembers only the path, not a search: after login, `/patients?q=Mueller` becomes `/patients`.
+  This was already the case before the fix and is a usability point, not a security issue.
+
+---
+
+## 9. Image uploads: content instead of file ending
+
+### 9.1 Security gap
+
+Uploads were accepted by their **file ending** only (`.png`, `.jpg`, `.gif`, `.webp`). The ending is part of
+the name and chosen by the uploader: an HTML page with JavaScript renamed to `photo.png` was accepted and stored.
+
+### 9.2 Why it matters in healthcare
+
+Patient images are opened by doctors in a signed-in session. A file that is not what it claims to be is a
+classic way to bring active content into an application (OWASP: Unrestricted File Upload). Only real images
+belong in a patient record.
+
+### 9.3 Industry practice (OWASP File Upload Cheat Sheet)
+
+| Layer | Purpose | In this app |
+|---|---|---|
+| Allow only a few types | small attack surface | yes (PNG, JPG, GIF, WEBP) |
+| Check the content, not the name | a renamed file is detected | yes, this fix |
+| Store under a random name, size limit | no overwriting, no huge files | yes |
+| Re-encode the image (image rewriting) | removes hidden content and metadata (e.g. GPS in EXIF) | no, see 9.6 |
+| Correct `Content-Type` and `X-Content-Type-Options: nosniff` | the browser never treats an upload as a web page | `Content-Type` yes (from the stored ending); `nosniff` no |
+
+OWASP notes that blocking file endings alone is a weak protection, and that re-encoding reduces but does
+not guarantee the removal of malicious content.
+
+### 9.4 Applied fix
+
+Every image format starts with fixed bytes, its "magic number":
+
+| Format | First bytes |
+|---|---|
+| PNG | `89 50 4E 47 0D 0A 1A 0A` (`‰PNG...`) |
+| JPEG | `FF D8 FF` |
+| GIF | `GIF87a` or `GIF89a` |
+| WEBP | `RIFF`, 4 bytes, `WEBP` |
+
+New function `image_kind(head)` reads the first 12 bytes and returns the real format, or `None`.
+
+- Not an image: the form shows "The file is not a valid PNG, JPG, GIF or WEBP image." Nothing is saved; on
+  edit the old image stays.
+- A real image is stored with the ending of its **content**: a JPEG named `.png` is saved as `.jpg`, so the
+  browser always receives the correct type.
+- After reading, the upload is set back to its start (`seek(0)`); otherwise the first 12 bytes would be
+  missing from the saved file.
+
+### 9.5 Testing approach
+
+| Test | Idea | Before fix | After fix |
+|---|---|---|---|
+| `test_create_with_fake_png_shows_error` | HTML named `photo.png`: message, no record, no file | Fail | Pass |
+| `test_edit_with_fake_png_keeps_old_image` | Same on edit: old image kept, fake not stored | Fail | Pass |
+| `test_real_image_is_saved_with_ending_of_its_content` (5 cases) | PNG, JPG, GIF, WEBP and a JPEG named `.png` | JPEG named `.png` failed | Pass |
+
+The real images are minimal byte sequences with the correct magic number; the four correct cases are the
+guard that real images are not blocked. Manual check: `TESTING.md` 6.13.
+
+### 9.6 Remaining risks
+
+- Only the start of the file is checked. A specially built file can begin like an image and contain other
+  content later (polyglot file). Re-encoding with an image library (Pillow) would remove it, together with EXIF
+  metadata such as the GPS position of the camera (GDPR data minimisation).
+- The `X-Content-Type-Options: nosniff` header is not set yet; it would stop browsers from guessing a type
+  from the content.
+
+---
+
+## 10. Suggested password at registration (PR #32)
+
+### 10.1 Security gap
+
+The registration page suggests a strong password. The suggestion was built from a fixed pattern: two words from a
+list of 12, a number from 10 to 99 and one of 7 symbols, for example `Cedar-Willow-42!`. It met all password rules,
+but there were only 12 x 12 x 90 x 7 = **90,720** possible suggestions (about 2^16.5). The pattern is visible on
+the page and in the code, so an attacker can list all of them. With a stolen database, trying 90,720 passwords
+against one hash takes about 90 minutes at 60 ms per hash on a single processor core.
+
+### 10.2 Applied fix
+
+`suggest_password()` now builds a random 14-character password:
+
+- one lower-case letter, one upper-case letter, one digit and one symbol (so every rule is met),
+- 10 more characters from all 73 allowed characters,
+- the positions are shuffled with `secrets.SystemRandom()`, so the four required characters are not always first.
+
+This gives about 9.5 x 10^25 possible passwords (about **2^86**). The symbols exclude the underscore, because the
+password rule does not count it as a symbol, and characters that could break the HTML attribute (`"`, `'`, `<`,
+`>`, `\`, space). `secrets` is used instead of `random`, because `random` is predictable and not meant for security.
+
+### 10.3 Testing approach
+
+`tests/test_password_suggestion.py` checks 500 suggestions per test: length 14, all character types, accepted by
+`password_problems()`, no repeats and no word pattern, and no HTML-breaking characters (`TESTING.md` 5.8).
+
+### 10.4 Remaining risks
+
+The suggestion is optional; a doctor can still choose a weaker password that meets the rules (10 characters,
+four character types). Checking new passwords against lists of leaked passwords (NIST SP 800-63B) is not implemented.
+
+---
+
+## 11. Dependency versions (PR #33)
+
+### 11.1 Security gap
+
+`requirements.txt` listed `Flask-Limiter` without any version and `Flask` without an upper limit. `pip install -r
+requirements.txt` always installs the newest release, so a future major version could change the API and
+silently break rate limiting (sections 3 and 4) on a teammate's computer or on demo day, without any code change.
+
+### 11.2 Industry practice
+
+Known and tested versions for every dependency (OWASP Top 10: Vulnerable and Outdated Components). Applications
+usually allow bug-fix and minor releases but block new major versions, which may contain breaking changes.
+
+### 11.3 Applied fix
+
+| Package | Tested with | Allowed |
+|---|---|---|
+| Flask | 3.1.3 | `>=3.1,<4` |
+| Flask-Limiter | 4.1.1 | `>=4.1,<5` |
+
+### 11.4 Remaining risks
+
+Indirect dependencies (Werkzeug, `limits` and others) are not pinned. A full lock file (`pip freeze`) and
+automatic vulnerability alerts (e.g. GitHub Dependabot) would close this gap. The test tools (pytest, ruff) are
+installed separately and are not listed.
+
+---
+
+## 12. References (all sections)
 
 - OWASP Web Security Testing Guide, Testing for Account Enumeration and Guessable User Account:
   https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/03-Identity_Management_Testing/04-Testing_for_Account_Enumeration_and_Guessable_User_Account
@@ -733,3 +960,9 @@ and the test checks that the reset link does not appear in it. Manual check: `TE
 - OWASP Secrets Management Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html
 - OWASP Logging Cheat Sheet (data to exclude from logs): https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
 - Django documentation, console email backend: https://docs.djangoproject.com/en/stable/topics/email/#console-backend
+- OWASP Unvalidated Redirects and Forwards Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html
+- RFC 3986, Uniform Resource Identifier, section 4.2 (relative references): https://www.rfc-editor.org/rfc/rfc3986#section-4.2
+- WHATWG URL Standard (removal of tab and newline): https://url.spec.whatwg.org/
+- OWASP File Upload Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+- OWASP Top 10 (2021), A06 Vulnerable and Outdated Components: https://owasp.org/Top10/A06_2021-Vulnerable_and_Outdated_Components/
+- Python documentation, `secrets` module: https://docs.python.org/3/library/secrets.html
