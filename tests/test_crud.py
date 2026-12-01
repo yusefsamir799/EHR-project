@@ -411,6 +411,7 @@ def test_edit_with_wrong_image_type_keeps_old_image(app, doc_a, patient_with_ima
     assert "Image must be PNG, JPG, GIF or WEBP." in r.get_data(as_text=True)
     assert image_of(app, pid) == old_img
 
+
 # ------------------------------------------------------------------ IMAGE CONTENT
 # The file ending is chosen by whoever uploads the file, so it proves nothing. The first
 # bytes of a file ("magic number") show what it really is.

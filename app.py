@@ -61,7 +61,11 @@ DUMMY_HASH = generate_password_hash("dummy")
 
 # ------------------------------------------------------------- RATE LIMITING
 def limit_key():
-    user = request.form.get("username") or request.form.get("email") or "anon"
+    # Login finds the account without looking at upper/lower case, so "Victim" and "victim" are one
+    # account and must share one counter. Without lower(), each spelling got its own 5 tries.
+    user = (
+        request.form.get("username") or request.form.get("email") or ""
+    ).strip().lower() or "anon"
     return f"{get_remote_address()}-{user}"
 
 
@@ -166,9 +170,12 @@ app.jinja_env.globals["csrf_token"] = csrf_token
 @app.before_request
 def csrf_protect():
     if request.method == "POST":
-        if not secrets.compare_digest(
-            request.form.get("_csrf", ""), session.get("_csrf", "x")
-        ):
+        expected = session.get("_csrf")
+        sent = request.form.get("_csrf", "")
+        # No token in the session = this browser never loaded a form from us: reject. (A fallback
+        # value here would be a password everyone knows.) Compare as bytes: compare_digest raises
+        # TypeError for text with non-ASCII characters, which would show the visitor HTTP 500.
+        if not expected or not secrets.compare_digest(sent.encode(), expected.encode()):
             abort(400, "Invalid or missing CSRF token.")
 
 
@@ -236,13 +243,14 @@ def password_problems(pw):
     return p
 
 
+# no underscore: the password rule does not count it as a symbol
 def suggest_password():
     """Random 14-character password with lower case, upper case, digit and symbol."""
     lower = "abcdefghijklmnopqrstuvwxyz"
     upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     digits = "0123456789"
-# no underscore: the password rule does not count it as a symbol    
-    symbols = "!#$%&*?@-+="  
+    # no underscore: the password rule does not count it as a symbol
+    symbols = "!#$%&*?@-+="
     chars = [
         secrets.choice(lower),
         secrets.choice(upper),
@@ -373,9 +381,7 @@ def register():
             )
             existing_email = (
                 db()
-                .execute(
-                    "SELECT * FROM doctors WHERE email=?", (f["email"].lower(),)
-                )
+                .execute("SELECT * FROM doctors WHERE email=?", (f["email"].lower(),))
                 .fetchone()
             )
 
@@ -535,8 +541,10 @@ def reset(token):
         if pw != pw2:
             errs["password2"] = "Passwords do not match."
         if not errs:
+            # confirmed=1: the reset link went to the account's mailbox, which is what the confirmation
+            # link proves. Otherwise an account whose 48 h confirmation link ran out is locked forever.
             db().execute(
-                "UPDATE doctors SET password_hash=?, session_version = session_version + 1 WHERE id=?",
+                "UPDATE doctors SET password_hash=?, confirmed=1, session_version = session_version + 1 WHERE id=?",
                 (generate_password_hash(pw), r["doctor_id"]),
             )
             db().execute("DELETE FROM tokens WHERE token=?", (token,))
@@ -595,7 +603,8 @@ VITAL_LIMITS = {
 }
 app.jinja_env.globals["VITAL_LIMITS"] = VITAL_LIMITS
 
-#-----------------------------------------------------------Image content validation using magic numbers
+
+# -----------------------------------------------------------Image content validation using magic numbers
 def image_kind(head):
     """Return "png", "jpg", "gif" or "webp" from the first 12 bytes of a file, or None.
 
@@ -612,6 +621,7 @@ def image_kind(head):
     if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
         return "webp"
     return None
+
 
 def parse_patient_form(old_image=None):
     """Read and validate the patient form.
