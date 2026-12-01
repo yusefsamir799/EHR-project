@@ -1,8 +1,6 @@
 """
 EHR Application of Health Informatics  (THD, Prof. Dr. Mouzhi Ge)
 Backend: Python + Flask + SQLite.  Frontend: HTML5, CSS3, Bootstrap 5, flatpickr.
-BASE = os.path.abspath(os.path.dirname(__file__))
-app = Flask(__name__)
 """
 
 import os, re, secrets, smtplib, sqlite3, uuid, threading, math, time
@@ -243,7 +241,8 @@ def suggest_password():
     lower = "abcdefghijklmnopqrstuvwxyz"
     upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     digits = "0123456789"
-    symbols = "!#$%&*?@-+="  # no underscore: the password rule does not count it as a symbol
+# no underscore: the password rule does not count it as a symbol    
+    symbols = "!#$%&*?@-+="  
     chars = [
         secrets.choice(lower),
         secrets.choice(upper),
@@ -360,6 +359,10 @@ def register():
             errs["password2"] = "Passwords do not match."
 
         if not errs:
+            # Hash before deciding which path to take: hashing is deliberately slow, so
+            # both paths take the same time and the response time does not reveal
+            # whether the email is already registered.
+            pw_hash = generate_password_hash(pw)
             taken_username = (
                 db()
                 .execute(
@@ -370,7 +373,9 @@ def register():
             )
             existing_email = (
                 db()
-                .execute("SELECT * FROM doctors WHERE email=?", (f["email"].lower(),))
+                .execute(
+                    "SELECT * FROM doctors WHERE email=?", (f["email"].lower(),)
+                )
                 .fetchone()
             )
 
@@ -396,7 +401,7 @@ def register():
                 f["email"].lower(),
                 f["full_name"],
                 f["specialty"],
-                generate_password_hash(pw),
+                pw_hash,
                 now(),
             ),
         )
@@ -590,6 +595,23 @@ VITAL_LIMITS = {
 }
 app.jinja_env.globals["VITAL_LIMITS"] = VITAL_LIMITS
 
+#-----------------------------------------------------------Image content validation using magic numbers
+def image_kind(head):
+    """Return "png", "jpg", "gif" or "webp" from the first 12 bytes of a file, or None.
+
+    The file ending is chosen by the uploader and proves nothing: an HTML page renamed to
+    .png would still be HTML. Every image format starts with fixed bytes (its "magic
+    number"), so the content shows what the file really is.
+    """
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if head.startswith((b"GIF87a", b"GIF89a")):
+        return "gif"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "webp"
+    return None
 
 def parse_patient_form(old_image=None):
     """Read and validate the patient form.
@@ -724,10 +746,14 @@ def parse_patient_form(old_image=None):
     img_file = request.files.get("image")
     if img_file and img_file.filename:
         ext = img_file.filename.rsplit(".", 1)[-1].lower()
+        kind = image_kind(img_file.stream.read(12))
+        img_file.stream.seek(0)  # back to the start, so save() writes the whole file
         if ext not in ALLOWED_IMG:
             bad("image", "Image must be PNG, JPG, GIF or WEBP.")
+        elif kind is None:
+            bad("image", "The file is not a valid PNG, JPG, GIF or WEBP image.")
         else:
-            name = f"{uuid.uuid4().hex}.{ext}"
+            name = f"{uuid.uuid4().hex}.{kind}"  # ending from the content, not the name
             img_file.save(os.path.join(app.config["UPLOAD_DIR"], secure_filename(name)))
             d["image_file"] = name
 

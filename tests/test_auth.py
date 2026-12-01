@@ -313,7 +313,30 @@ def test_register_same_message_for_new_and_existing_email(app):
         len(rows(app, "SELECT * FROM doctors WHERE email='existing@test.de'")) == 1
     )  # no second account
 
+# Hashing a password is deliberately slow (about 60 ms). If only new emails were hashed,
+# a fast answer would reveal that an email is already registered (timing side channel).
+# A spy counts the hash calls, so the test does not depend on measuring time.
+def count_hash_creations(monkeypatch):
+    """Replace generate_password_hash with a wrapper that records every call."""
+    calls = []
+    real = ehr.generate_password_hash
+    monkeypatch.setattr(
+        ehr, "generate_password_hash", lambda pw: calls.append(pw) or real(pw)
+    )
+    return calls
 
+
+def test_register_existing_email_still_computes_a_password_hash(app, monkeypatch):
+    make_doctor(app, "existing")  # owns existing@test.de
+    calls = count_hash_creations(monkeypatch)
+    register_from_remote(app, "newuser", "existing@test.de")
+    assert len(calls) == 1  # same slow work as for a new email
+
+
+def test_register_new_email_computes_password_hash_once(app, monkeypatch):
+    calls = count_hash_creations(monkeypatch)
+    register_from_remote(app, "newuser", "new@test.de")
+    assert len(calls) == 1  # exactly once, not twice
 # ------------------------------------------------------------------ SECRET KEY
 # The session cookie is signed with SECRET_KEY. A key that is public (written in the code) would let anyone
 # sign their own cookie, e.g. doctor_id=1 with fresh login times. The app must never use such a key.
