@@ -432,6 +432,21 @@ def confirm(token):
     return redirect(url_for("login"))
 
 
+def safe_next(nxt):
+    """Page to open after login: the ?next= page if it is on this site, otherwise the
+    patient list.
+
+    Rejected: other sites ("//host", "https://host"), backslashes (some browsers read
+    "/\\" like "//") and control characters such as tab and newline. Browsers drop tabs
+    and newlines from an address, so "/<tab>/evil.example" would become
+    "//evil.example"; a newline in a redirect header crashes the response.
+    """
+    on_this_site = nxt.startswith("/") and not nxt.startswith("//")
+    has_control_char = any(ord(ch) < 32 or ord(ch) == 127 for ch in nxt)
+    no_tricks = "\\" not in nxt and not has_control_char
+    return nxt if on_this_site and no_tricks else url_for("patients")
+
+
 @app.route("/login", methods=["GET", "POST"])
 @limiter.limit("5 per minute", key_func=limit_key, methods=["POST"])
 def login():
@@ -465,11 +480,7 @@ def login():
             session["session_version"] = d["session_version"] or 0
             session["login_at"] = session["last_seen"] = epoch()
             nxt = request.args.get("next", "")
-            return redirect(
-                nxt
-                if nxt.startswith("/") and not nxt.startswith("//")
-                else url_for("patients")
-            )
+            return redirect(safe_next(nxt))
     return render_template("login.html", errs=errs)
 
 
