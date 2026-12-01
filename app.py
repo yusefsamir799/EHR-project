@@ -239,21 +239,21 @@ def password_problems(pw):
 
 
 def suggest_password():
-    words = [
-        "Cedar",
-        "Falcon",
-        "Marble",
-        "Harbor",
-        "Lantern",
-        "Orchid",
-        "Summit",
-        "Willow",
-        "Copper",
-        "Meadow",
-        "Tundra",
-        "Saffron",
+    """Random 14-character password with lower case, upper case, digit and symbol."""
+    lower = "abcdefghijklmnopqrstuvwxyz"
+    upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    digits = "0123456789"
+    symbols = "!#$%&*?@-+="  # no underscore: the password rule does not count it as a symbol
+    chars = [
+        secrets.choice(lower),
+        secrets.choice(upper),
+        secrets.choice(digits),
+        secrets.choice(symbols),
     ]
-    return f"{secrets.choice(words)}-{secrets.choice(words)}-{secrets.randbelow(90) + 10}{secrets.choice('!#$%&*?')}"
+    pool = lower + upper + digits + symbols
+    chars += [secrets.choice(pool) for _ in range(10)]
+    secrets.SystemRandom().shuffle(chars)
+    return "".join(chars)
 
 
 def send_mail(to, subject, body):
