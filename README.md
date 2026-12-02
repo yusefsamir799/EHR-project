@@ -347,7 +347,6 @@ Details, including the vulnerabilities found, their fixes and how they were test
 - Rate limiting is kept in memory (`memory://`): the counters reset when the server restarts and are not shared between
   several server processes. A production system would use a shared store such as Redis.
 - Registration reveals whether a username is already in use (common trade-off, see docs/SECURITY.md). An email that is already in use is not revealed.
-- The SUS results page is public.
 - If deleting an image file fails after its patient was deleted, the file stays as an orphan. It is never shown;
   the orphan check in docs/TESTING.md (6.6) lists such files. A production system would clean them up automatically.
 - Patients are deleted permanently. A production EHR would keep records (soft delete) because of legal retention
