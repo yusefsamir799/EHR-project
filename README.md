@@ -267,6 +267,7 @@ python -m coverage report -m --include=app.py
 | `tests/test_inline_errors.py` | Every field error appears under its field, not in a banner at the top |
 | `tests/test_ehr.py` | Original end-to-end flow (a script, also run by pytest: `python tests/test_ehr.py`) |
 | `tests/test_pages.py` | HTML structure of every page: nesting, duplicate ids, labels, escaped names |
+| `tests/test_password_suggestion.py` | The suggested password: random, 14 characters, all character types |
 
 Full description of every test, the manual tests and the bugs they found: [`docs/TESTING.md`](docs/TESTING.md).
 What was changed and what is still open: [`docs/FIXES.md`](docs/FIXES.md).
@@ -314,6 +315,8 @@ Details, including the vulnerabilities found, their fixes and how they were test
 - Patient data is validated on the server: type, range, length and plausibility of every field
   (e.g. systolic blood pressure must be higher than diastolic). Rules: [`docs/TESTING.md`](docs/TESTING.md), section 5.3.
 - Uploads: file type whitelist, random file names, 5 MB limit. A rejected create or edit never deletes the existing image and leaves no orphan files.
+- Images are checked by their content, not only by the file ending: the first bytes must be those of a PNG, JPG, GIF or
+  WEBP image, and the file is stored with the ending of its real content (section 9 of `docs/SECURITY.md`).
 - Deleting a patient removes the database row first and the image afterwards, so a failed delete never leaves
   a record without its image.
 - Session cookies are HttpOnly and SameSite=Lax.
@@ -325,8 +328,13 @@ Details, including the vulnerabilities found, their fixes and how they were test
   (section 7 of `docs/SECURITY.md`). Demo mode prints the full email, because the terminal is the only place to see it.
 - Confirmation and reset tokens expire and are single-use.
 - Usernames are case-insensitive at registration and login (`dra` and `DrA` cannot be two different doctors).
-- **No timing difference at login:** the password hash is checked for every attempt, also for unknown users,
-  so the response time does not reveal whether an account exists.
+- **No timing difference at login and registration:** the password hash is checked for every login attempt, also
+  for unknown users, and computed for every valid registration, also for an email that is already registered. The
+  response time does not reveal whether an account exists.
+- **Safe redirect after login:** the app returns only to pages of this site (`?next=`); links to other sites,
+  backslashes and invisible characters such as tab lead to the patient list (section 8 of `docs/SECURITY.md`).
+- **Suggested password:** random, 14 characters with lower case, upper case, digit and symbol.
+- **Dependencies:** `requirements.txt` limits Flask and Flask-Limiter to the tested major versions.
 - **No user enumeration on forgot password:** the page shows the same message
   ("If this address is registered, a reset link has been sent.") whether or not the email belongs to an account.
   Otherwise anyone could find out which doctors have an account by trying email addresses.

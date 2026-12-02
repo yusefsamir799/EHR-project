@@ -2,7 +2,7 @@
 
 This document records what was changed in the review and fix sessions, why, how to check it, and what is
 still open. Later changes: the end-to-end script is called `tests/test_ehr.py` again (PR #20), and the
-follow-up fixes after PR #17 are listed in `TESTING.md`, section 7 (bugs 15 to 18). The detailed test documentation is in [`TESTING.md`](TESTING.md).
+follow-up fixes after PR #17 are listed in `TESTING.md`, section 7 (bugs 15 to 25). The detailed test documentation is in [`TESTING.md`](TESTING.md).
 
 ## 1. Summary
 
@@ -94,7 +94,7 @@ Verified against the code in this delivery. None of these was changed, because t
 | 5 | `/sus/results` is public and shows participant names and comments | `sus_results` | Privacy | Require login or hide names |
 | 6 | Searching `%` or `_` matches every patient (wildcards are not escaped) | `patients()` | Unexpected results, not SQL injection (queries are parameterised) | Escape and add `ESCAPE` |
 | 7 | `datetime.utcnow()` is deprecated (about 90 warnings per test run) | `now()`, `make_token` | Warnings now, removal in a future Python | `datetime.now(timezone.utc)` |
-| 8 | `?next=/\evil.example` is not rejected by the check | `login` | Low: the browser stays on the site | Reject backslashes and URLs with a host |
+| 8 | **Fixed in PR #31, finding corrected** (see `SECURITY.md` section 8). `?next=/\evil.example` is not rejected by the check. Testing showed that the backslash is encoded by Flask and not exploitable, but a tab (`/%09/evil.example`) led to another website and a newline (`/%0A/...`) crashed the login with HTTP 500 | `login` | Open redirect (phishing); server error | Reject backslashes and control characters; implemented as `safe_next()` |
 
 ## 6. Files touched
 

@@ -314,6 +314,32 @@ def test_register_same_message_for_new_and_existing_email(app):
     )  # no second account
 
 
+# Hashing a password is deliberately slow (about 60 ms). If only new emails were hashed,
+# a fast answer would reveal that an email is already registered (timing side channel).
+# A spy counts the hash calls, so the test does not depend on measuring time.
+def count_hash_creations(monkeypatch):
+    """Replace generate_password_hash with a wrapper that records every call."""
+    calls = []
+    real = ehr.generate_password_hash
+    monkeypatch.setattr(
+        ehr, "generate_password_hash", lambda pw: calls.append(pw) or real(pw)
+    )
+    return calls
+
+
+def test_register_existing_email_still_computes_a_password_hash(app, monkeypatch):
+    make_doctor(app, "existing")  # owns existing@test.de
+    calls = count_hash_creations(monkeypatch)
+    register_from_remote(app, "newuser", "existing@test.de")
+    assert len(calls) == 1  # same slow work as for a new email
+
+
+def test_register_new_email_computes_password_hash_once(app, monkeypatch):
+    calls = count_hash_creations(monkeypatch)
+    register_from_remote(app, "newuser", "new@test.de")
+    assert len(calls) == 1  # exactly once, not twice
+
+
 # ------------------------------------------------------------------ SECRET KEY
 # The session cookie is signed with SECRET_KEY. A key that is public (written in the code) would let anyone
 # sign their own cookie, e.g. doctor_id=1 with fresh login times. The app must never use such a key.
@@ -407,6 +433,7 @@ def test_session_without_login_time_is_not_accepted(app, clock):
         s["_csrf"] = CSRF
     assert not is_signed_in(c)
 
+
 # ------------------------------------------------------------------ REDIRECT AFTER LOGIN (?next=)
 # After login the app goes to the page in ?next=. Only pages on this site are allowed,
 # otherwise a link to the real login page could send the doctor to a fake site.
@@ -443,3 +470,106 @@ def test_login_next_to_other_site_goes_to_patient_list(app, nxt):
 )
 def test_login_next_to_own_page_is_kept(app, nxt):
     assert login_with_next(app, nxt) == nxt
+
+
+# ------------------------------------------------------------------ CSRF CHECK MUST NOT FAIL OPEN
+# Before: a browser with no token in its session was compared with the fallback "x", so a
+# form that sent _csrf=x passed (login CSRF). And a token with a non-ASCII character made
+# compare_digest raise TypeError, which showed the visitor HTTP 500 instead of 400.
+def test_csrf_no_session_token_rejects_the_old_fallback_value(app):
+    c = app.test_client()  # no session at all, so there is no token to compare with
+    r = c.post("/login", data={"_csrf": "x", "username": "a", "password": "b"})
+    assert r.status_code == 400
+
+
+def test_csrf_no_session_token_rejects_a_missing_form_token(app):
+    c = app.test_client()  # nothing on either side must not count as "equal"
+    r = c.post("/login", data={"username": "a", "password": "b"})
+    assert r.status_code == 400
+
+
+def test_csrf_non_ascii_token_is_a_400_not_a_crash(app):
+    c = anon_client(app)  # has a real token; the form sends a different one with "é"
+    r = c.post("/login", data={"_csrf": "é", "username": "a", "password": "b"})
+    assert r.status_code == 400
+
+
+def test_csrf_correct_token_still_passes(app):
+    r = anon_client(app).post(
+        "/login", data={"_csrf": CSRF, "username": "a", "password": "b"}
+    )
+    assert r.status_code == 200  # normal "Wrong username or password" page, not 400
+
+
+# ------------------------------------------------------------------ RATE LIMIT KEY IGNORES CASE
+# Login finds the account without looking at upper/lower case, so "victim" and "Victim" are
+# ONE account. The limit must count them together, or 5 tries per spelling are possible.
+def post_login(c, username):
+    return c.post(
+        "/login", data={"_csrf": CSRF, "username": username, "password": "wrong"}
+    )
+
+
+def test_login_rate_limit_counts_all_spellings_of_a_username_together(app):
+    ehr.limiter.reset()
+    c = anon_client(app)
+    for u in ["victim", "Victim", "vIctim", " victim ", "VICTIM"]:  # 5 tries allowed
+        assert post_login(c, u).status_code == 200
+    assert post_login(c, "viCtim").status_code == 429  # 6th try on the same account
+
+
+def test_login_rate_limit_does_not_block_a_different_account(app):
+    ehr.limiter.reset()
+    c = anon_client(app)
+    for _ in range(5):
+        post_login(c, "victim")
+    assert post_login(c, "someone-else").status_code == 200
+
+
+def test_forgot_rate_limit_counts_all_spellings_of_an_email_together(app):
+    ehr.limiter.reset()
+    c = anon_client(app)
+    for e in ["a@test.de", "A@test.de", "a@TEST.de", " a@test.de ", "A@Test.DE"]:
+        r = c.post("/forgot", data={"_csrf": CSRF, "email": e})
+        assert r.status_code == 302  # normal "if registered, a link was sent"
+    r = c.post("/forgot", data={"_csrf": CSRF, "email": "a@teST.de"})
+    assert r.status_code == 429
+
+
+# ------------------------------------------------------------------ RESET ALSO CONFIRMS THE ACCOUNT
+# A reset link goes to the same mailbox as the confirmation link, so using it proves the
+# same thing. Before, an account whose 48 h confirmation link had run out could never be
+# opened again: reset worked, but login still asked for the email confirmation.
+def unconfirmed_doctor_with_reset_token(app):
+    did = make_doctor(app, "stuck")
+    con = sqlite3.connect(app.config["DATABASE"])
+    con.execute("UPDATE doctors SET confirmed=0 WHERE id=?", (did,))
+    con.commit()
+    con.close()
+    with app.app_context():
+        return did, ehr.make_token(did, "reset", 1)
+
+
+def test_password_reset_also_confirms_an_unconfirmed_account(app):
+    ehr.limiter.reset()
+    did, token = unconfirmed_doctor_with_reset_token(app)
+    new_pw = "Brand-New-Pass-2026!"
+    c = anon_client(app)
+    r = c.post(
+        f"/reset/{token}",
+        data={"_csrf": CSRF, "password": new_pw, "password2": new_pw},
+    )
+    assert r.status_code == 302
+    assert rows(app, "SELECT confirmed FROM doctors WHERE id=?", (did,))[0][0] == 1
+    r = c.post("/login", data={"_csrf": CSRF, "username": "stuck", "password": new_pw})
+    assert r.status_code == 302 and "/login" not in r.headers["Location"]  # signed in
+
+
+def test_failed_reset_does_not_confirm_the_account(app):
+    did, token = unconfirmed_doctor_with_reset_token(app)
+    r = anon_client(app).post(
+        f"/reset/{token}",
+        data={"_csrf": CSRF, "password": "weak", "password2": "weak"},
+    )
+    assert r.status_code == 200  # form shown again with the password problems
+    assert rows(app, "SELECT confirmed FROM doctors WHERE id=?", (did,))[0][0] == 0

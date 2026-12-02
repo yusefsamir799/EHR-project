@@ -1,8 +1,6 @@
 """
 EHR Application of Health Informatics  (THD, Prof. Dr. Mouzhi Ge)
 Backend: Python + Flask + SQLite.  Frontend: HTML5, CSS3, Bootstrap 5, flatpickr.
-BASE = os.path.abspath(os.path.dirname(__file__))
-app = Flask(__name__)
 """
 
 import os, re, secrets, smtplib, sqlite3, uuid, threading, math, time
@@ -63,7 +61,11 @@ DUMMY_HASH = generate_password_hash("dummy")
 
 # ------------------------------------------------------------- RATE LIMITING
 def limit_key():
-    user = request.form.get("username") or request.form.get("email") or "anon"
+    # Login finds the account without looking at upper/lower case, so "Victim" and "victim" are one
+    # account and must share one counter. Without lower(), each spelling got its own 5 tries.
+    user = (
+        request.form.get("username") or request.form.get("email") or ""
+    ).strip().lower() or "anon"
     return f"{get_remote_address()}-{user}"
 
 
@@ -168,9 +170,12 @@ app.jinja_env.globals["csrf_token"] = csrf_token
 @app.before_request
 def csrf_protect():
     if request.method == "POST":
-        if not secrets.compare_digest(
-            request.form.get("_csrf", ""), session.get("_csrf", "x")
-        ):
+        expected = session.get("_csrf")
+        sent = request.form.get("_csrf", "")
+        # No token in the session = this browser never loaded a form from us: reject. (A fallback
+        # value here would be a password everyone knows.) Compare as bytes: compare_digest raises
+        # TypeError for text with non-ASCII characters, which would show the visitor HTTP 500.
+        if not expected or not secrets.compare_digest(sent.encode(), expected.encode()):
             abort(400, "Invalid or missing CSRF token.")
 
 
@@ -238,12 +243,14 @@ def password_problems(pw):
     return p
 
 
+# no underscore: the password rule does not count it as a symbol
 def suggest_password():
     """Random 14-character password with lower case, upper case, digit and symbol."""
     lower = "abcdefghijklmnopqrstuvwxyz"
     upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     digits = "0123456789"
-    symbols = "!#$%&*?@-+="  # no underscore: the password rule does not count it as a symbol
+    # no underscore: the password rule does not count it as a symbol
+    symbols = "!#$%&*?@-+="
     chars = [
         secrets.choice(lower),
         secrets.choice(upper),
@@ -360,6 +367,10 @@ def register():
             errs["password2"] = "Passwords do not match."
 
         if not errs:
+            # Hash before deciding which path to take: hashing is deliberately slow, so
+            # both paths take the same time and the response time does not reveal
+            # whether the email is already registered.
+            pw_hash = generate_password_hash(pw)
             taken_username = (
                 db()
                 .execute(
@@ -396,7 +407,7 @@ def register():
                 f["email"].lower(),
                 f["full_name"],
                 f["specialty"],
-                generate_password_hash(pw),
+                pw_hash,
                 now(),
             ),
         )
@@ -530,8 +541,10 @@ def reset(token):
         if pw != pw2:
             errs["password2"] = "Passwords do not match."
         if not errs:
+            # confirmed=1: the reset link went to the account's mailbox, which is what the confirmation
+            # link proves. Otherwise an account whose 48 h confirmation link ran out is locked forever.
             db().execute(
-                "UPDATE doctors SET password_hash=?, session_version = session_version + 1 WHERE id=?",
+                "UPDATE doctors SET password_hash=?, confirmed=1, session_version = session_version + 1 WHERE id=?",
                 (generate_password_hash(pw), r["doctor_id"]),
             )
             db().execute("DELETE FROM tokens WHERE token=?", (token,))
@@ -589,6 +602,25 @@ VITAL_LIMITS = {
     "heart_rate": (20, 300),
 }
 app.jinja_env.globals["VITAL_LIMITS"] = VITAL_LIMITS
+
+
+# -----------------------------------------------------------Image content validation using magic numbers
+def image_kind(head):
+    """Return "png", "jpg", "gif" or "webp" from the first 12 bytes of a file, or None.
+
+    The file ending is chosen by the uploader and proves nothing: an HTML page renamed to
+    .png would still be HTML. Every image format starts with fixed bytes (its "magic
+    number"), so the content shows what the file really is.
+    """
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if head.startswith((b"GIF87a", b"GIF89a")):
+        return "gif"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "webp"
+    return None
 
 
 def parse_patient_form(old_image=None):
@@ -724,10 +756,14 @@ def parse_patient_form(old_image=None):
     img_file = request.files.get("image")
     if img_file and img_file.filename:
         ext = img_file.filename.rsplit(".", 1)[-1].lower()
+        kind = image_kind(img_file.stream.read(12))
+        img_file.stream.seek(0)  # back to the start, so save() writes the whole file
         if ext not in ALLOWED_IMG:
             bad("image", "Image must be PNG, JPG, GIF or WEBP.")
+        elif kind is None:
+            bad("image", "The file is not a valid PNG, JPG, GIF or WEBP image.")
         else:
-            name = f"{uuid.uuid4().hex}.{ext}"
+            name = f"{uuid.uuid4().hex}.{kind}"  # ending from the content, not the name
             img_file.save(os.path.join(app.config["UPLOAD_DIR"], secure_filename(name)))
             d["image_file"] = name
 

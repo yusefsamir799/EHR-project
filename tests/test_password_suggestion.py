@@ -1,4 +1,5 @@
 """Tests for the suggested password (random, 14 characters, all character types)."""
+
 import re
 import app as A
 

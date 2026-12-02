@@ -410,3 +410,47 @@ def test_edit_with_wrong_image_type_keeps_old_image(app, doc_a, patient_with_ima
     assert r.status_code == 200
     assert "Image must be PNG, JPG, GIF or WEBP." in r.get_data(as_text=True)
     assert image_of(app, pid) == old_img
+
+
+# ------------------------------------------------------------------ IMAGE CONTENT
+# The file ending is chosen by whoever uploads the file, so it proves nothing. The first
+# bytes of a file ("magic number") show what it really is.
+JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 20
+GIF = b"GIF89a" + b"\x00" * 20
+WEBP = b"RIFF" + b"\x00\x00\x00\x00" + b"WEBP" + b"\x00" * 20
+FAKE = b"<html><script>alert('not an image')</script></html>"
+
+
+def test_create_with_fake_png_shows_error(app, doc_a):
+    r = create_patient(doc_a, image=(io.BytesIO(FAKE), "photo.png"))
+    assert r.status_code == 200
+    assert "not a valid PNG, JPG, GIF or WEBP image" in r.get_data(as_text=True)
+    assert rows(app, "SELECT * FROM patients") == []  # nothing saved
+    assert os.listdir(app.config["UPLOAD_DIR"]) == []  # no file stored
+
+
+def test_edit_with_fake_png_keeps_old_image(app, doc_a, patient_with_image):
+    pid, old_img = patient_with_image
+    r = edit(doc_a, pid, image=(io.BytesIO(FAKE), "new.png"))
+    assert "not a valid PNG, JPG, GIF or WEBP image" in r.get_data(as_text=True)
+    assert image_of(app, pid) == old_img
+    assert os.listdir(app.config["UPLOAD_DIR"]) == [old_img]  # fake not stored
+
+
+@pytest.mark.parametrize(
+    "content, name, saved_as",
+    [
+        (PNG, "scan.png", ".png"),
+        (JPG, "scan.jpg", ".jpg"),
+        (GIF, "scan.gif", ".gif"),
+        (WEBP, "scan.webp", ".webp"),
+        (JPG, "scan.png", ".jpg"),  # real JPEG with the wrong ending
+    ],
+    ids=["png", "jpg", "gif", "webp", "jpg-named-png"],
+)
+def test_real_image_is_saved_with_ending_of_its_content(
+    app, doc_a, content, name, saved_as
+):
+    create_patient(doc_a, image=(io.BytesIO(content), name))
+    p = rows(app, "SELECT image_file FROM patients")[0]
+    assert p["image_file"].endswith(saved_as)
