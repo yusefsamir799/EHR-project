@@ -175,9 +175,6 @@ the second line removes email settings that may still be loaded in this terminal
 - Do not share `mail-settings.ps1` or upload it anywhere. Git ignores it automatically.
 - Do not send anyone a screenshot or copy of the terminal that shows a line starting with `send: 'AUTH`.
   That line contains the password.
-- If the password was shared by mistake, delete it in your Google Account under App passwords and
-  create a new one. The old one then stops working.
-
 ## 4. Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -342,14 +339,11 @@ Details, including the vulnerabilities found, their fixes and how they were test
 - SMTP credentials are kept in environment variables, never in the code or the repository.
 
 **Known limitations**
-- Demo-mode links are shown only to the local computer. Behind a reverse proxy every request looks local,
+- Behind a reverse proxy every request looks local,
   so a deployed system must always configure SMTP.
 - Rate limiting is kept in memory (`memory://`): the counters reset when the server restarts and are not shared between
   several server processes. A production system would use a shared store such as Redis.
 - Registration reveals whether a username is already in use (common trade-off, see docs/SECURITY.md). An email that is already in use is not revealed.
 - If deleting an image file fails after its patient was deleted, the file stays as an orphan. It is never shown;
   the orphan check in docs/TESTING.md (6.6) lists such files. A production system would clean them up automatically.
-- Patients are deleted permanently. A production EHR would keep records (soft delete) because of legal retention
-  periods (in Germany at least 10 years, § 630f BGB).
-
 For real use: HTTPS, a shared rate-limit store, audit logs, and real SMTP only. Use fictional patient data only.
